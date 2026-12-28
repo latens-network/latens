@@ -665,9 +665,24 @@ def summarize(root):
     relay = relay_summary(root)
     if relay:
         out["relay"] = relay
+    entries = entry_summary(root)
+    if entries:
+        out["ingressi"] = entries
     with open(os.path.join(root, "riassunto.json"), "w") as f:
         json.dump(out, f, indent=1)
     print(json.dumps(out, indent=1))
+
+
+def entry_summary(root):
+    """Nodi di ingresso che ogni nodo ha imparato dalla rete (le versioni prima della 0.3.2 no)."""
+    known = []
+    for d in os.listdir(root):
+        try:
+            known.append(len(json.load(open(os.path.join(root, d, "ingressi.json")))["entries"]))
+        except (OSError, ValueError, KeyError):
+            pass
+    known.sort()
+    return {"nodi": len(known), "mediana": known[len(known) // 2], "min": known[0], "max": known[-1]} if known else None
 
 
 def relay_summary(root, warm=900):

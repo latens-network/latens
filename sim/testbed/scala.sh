@@ -8,7 +8,7 @@
 #   d'ambiente per i nodi (niente spazi né virgolette; "base" senza variabili).
 # --misto F: rete mista, la frazione F dei nodi app gira la release --vecchia (predefinita
 #   v0.2.3, scaricata da GitHub); nei riassunti hanno il ruolo "<ruolo>-vecchio".
-# --ramo R: ramo da compilare (predefinito master).
+# --ramo R: ramo, tag o commit da compilare (predefinito master).
 # --churn: i nodi si spengono e si riaccendono come nel modello.
 # --solo-analisi: rifà solo i riassunti (passi 4-7) sui risultati dell'ultima prova;
 #   --passi 6,7 ne stampa solo alcuni; --commit dice quale testbed.py usare.
@@ -159,7 +159,7 @@ if [ -n "$RIVEDI" ] && [ -d "$OUT" ]; then
   liste_per_eta
 fi
 echo "=== 1. compilazione di $RAMO ==="
-come_utente "git -C $SRC fetch -q origin $RAMO && git -C $SRC checkout -q -B $RAMO origin/$RAMO" \
+come_utente "git -C $SRC fetch -q origin $RAMO && git -C $SRC checkout -q --detach FETCH_HEAD" \
   || { echo "SCARICAMENTO DI $RAMO FALLITO"; exit 1; }
 come_utente ". ~/.cargo/env; cd $SRC && cargo build --release -q -p latens-node --bin latens --features diagnostica 2>&1 | grep -E '^error'; test -x target/release/latens" \
   || { echo "COMPILAZIONE FALLITA"; exit 1; }
@@ -244,6 +244,9 @@ for d in sorted(glob.glob(os.path.join(root, "*_[0-9]*")) + glob.glob(os.path.jo
             print(f"        ricerche: {rj.get('ricerche')}  download a fine prova: {rj.get('download')}")
         for role, v in rj.get("per_ruolo", {}).items():
             print(f"        {role}: {v['nodi']} nodi, mediana {v['mb_giorno_mediana']:.0f} MB/giorno (p95 {v['mb_giorno_p95']:.0f})")
+        if rj.get("ingressi"):
+            i = rj["ingressi"]
+            print(f"        ingressi: ogni nodo ne conosce {i['mediana']} (min {i['min']}, max {i['max']})")
         rl = rj.get("relay")
         if rl:
             print(f"        relay: lista di lavoro mediana {rl['lista_mediana']} (min {rl['lista_min']}, max {rl['lista_max']}, vuote {rl['liste_vuote']}), "
