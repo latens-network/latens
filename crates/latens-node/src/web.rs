@@ -453,11 +453,20 @@ async fn status(State(ctx): State<Ctx>) -> Json<StatusView> {
             )
         })
         .count();
+    // Trascorsa l'attesa iniziale la rete si usa comunque, ma "in rete" vuol dire che c'è qualcuno.
+    let alone = app
+        .control
+        .get()
+        .is_some_and(|c| c.traffic().is_some_and(|t| t.peers == 0));
     Json(StatusView {
         uptime_ms: app.started_at.elapsed().as_millis() as u64,
         version: env!("CARGO_PKG_VERSION"),
-        network: app.net_status.lock().unwrap().clone(),
-        network_ready: app.control.get().is_some(),
+        network: if alone {
+            crate::tr!("cli.app.connecting")
+        } else {
+            app.net_status.lock().unwrap().clone()
+        },
+        network_ready: app.control.get().is_some() && !alone,
         pseudonym: app.pseudonym(),
         reach: app.reach.lock().unwrap().clone(),
         relay: app.relay.lock().unwrap().clone(),

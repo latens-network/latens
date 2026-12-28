@@ -2629,7 +2629,8 @@ fn needs_restart(old: &Config, new: &Config, connected: bool) -> bool {
 pub const RESTARTED_ENV: &str = "LATENS_RESTARTED";
 
 /// Il comando per ripartire uguale a ora.
-pub fn restart_command() -> Result<std::process::Command> {
+#[cfg(unix)]
+fn restart_command() -> Result<std::process::Command> {
     let exe = std::env::current_exe()?;
     // Su Linux, se il file è stato sostituito mentre girava.
     let exe = match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
@@ -2645,16 +2646,81 @@ pub fn restart_command() -> Result<std::process::Command> {
 /// Fa ripartire il programma, dopo la chiusura ordinata. Dove si può prende il posto di
 /// questo processo (per systemd è sempre lo stesso); su Windows ne parte un altro.
 pub fn restart_process() -> Result<()> {
-    let mut cmd = restart_command()?;
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        Err(cmd.exec().into())
+        Err(restart_command()?.exec().into())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        cmd.spawn()?;
-        Ok(())
+        spawn_without_handles()
+    }
+}
+
+/// `std::process::Command` passa sempre al nuovo programma ciò che questo ha di aperto ed
+/// ereditabile: anche le porte in ascolto, che resterebbero occupate finché vive il nuovo, e la
+/// rete dei messaggi non ripartirebbe su una porta già usata.
+#[cfg(windows)]
+fn spawn_without_handles() -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::{
+            Environment::GetCommandLineW,
+            Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
+        },
+    };
+    let exe: Vec<u16> = std::env::current_exe()?
+        .as_os_str()
+        .encode_wide()
+        .chain([0])
+        .collect();
+    std::env::set_var(RESTARTED_ENV, "1");
+    // SAFETY: `exe` finisce con zero e vive fino al ritorno. La riga di comando è quella di
+    // questo processo, copiata perché CreateProcessW può scriverci. Le due strutture sono
+    // semplici dati, validi anche a zero, e i due handle ricevuti si chiudono una volta sola.
+    unsafe {
+        let own = GetCommandLineW();
+        let len = (0..).take_while(|&i| *own.add(i) != 0).count();
+        let mut line = std::slice::from_raw_parts(own, len + 1).to_vec();
+        let mut start: STARTUPINFOW = std::mem::zeroed();
+        start.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        let mut info: PROCESS_INFORMATION = std::mem::zeroed();
+        let ok = CreateProcessW(
+            exe.as_ptr(),
+            line.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0, // niente eredità
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+            &start,
+            &mut info,
+        );
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        CloseHandle(info.hThread);
+        CloseHandle(info.hProcess);
+    }
+    Ok(())
+}
+
+/// Dopo un riavvio: aspetta (al massimo un quarto di minuto) che la porta dei messaggi sia
+/// libera. Se Veilid la trova occupata non riprova, e il nodo resta fuori dalla rete.
+pub fn wait_message_port(data_dir: &Path) {
+    let port = std::fs::read(data_dir.join("config.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|c| c["veilid_port"].as_u64())
+        .and_then(|p| u16::try_from(p).ok())
+        .unwrap_or(0);
+    for _ in 0..60 {
+        if port == 0 || std::net::TcpListener::bind(("0.0.0.0", port)).is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(250));
     }
 }
 
@@ -2663,6 +2729,7 @@ pub async fn run_blocking_web(data_dir: PathBuf, headless: bool) -> Result<()> {
     let restarted = std::env::var_os(RESTARTED_ENV).is_some();
     if restarted {
         wait_previous(&data_dir).await;
+        wait_message_port(&data_dir);
     }
     let app = App::start(data_dir).await?;
     let url = crate::web::serve(app.clone()).await?;

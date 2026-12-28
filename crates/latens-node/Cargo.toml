@@ -64,6 +64,7 @@ lzma-rs = "0.3"
 tray-icon = "0.28"
 tao = "0.38"
 rfd = { version = "0.15", default-features = false }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Environment", "Win32_System_Threading"] }
 
 [build-dependencies]
 winresource = "0.1"

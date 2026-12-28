@@ -1,0 +1,26 @@
+# Il riavvio automatico su Windows, dove parte un nuovo processo (su Linux il programma prende il posto di sé stesso).
+name: Riavvio su Windows
+on:
+  push:
+    branches: ["prova-windows/**"]
+permissions:
+  contents: read
+jobs:
+  riavvio:
+    runs-on: windows-latest
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Prova
+        run: cargo test --locked -p latens-node --test riavvio -- --nocapture
+      - name: Controprova (con il codice di prima la prova deve fallire)
+        run: |
+          taskkill //F //IM latens.exe || true
+          git checkout 6cf2d0e -- crates/latens-node/src
+          cargo build --locked -p latens-node --bins
+          if cargo test --locked -p latens-node --test riavvio -- --nocapture; then echo "::warning::la prova non riconosce il difetto"; else echo "difetto riconosciuto"; fi
+          taskkill //F //IM latens.exe || true

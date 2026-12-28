@@ -30,7 +30,6 @@ fn ask(addr: &str, token: &str, method: &str, path: &str, body: &str) -> Option<
     Some((status, body))
 }
 
-#[cfg(unix)]
 #[test]
 fn salvare_mette_in_vigore_tutto() {
     let tmp = tempfile::tempdir().unwrap();
@@ -75,22 +74,37 @@ fn salvare_mette_in_vigore_tutto() {
     cfg["relay_total_mbit"] = 40.into();
     assert_eq!(save(&cfg)["restarting"], false);
 
-    // La porta dei messaggi: il programma riparte.
-    let mut cfg = read();
-    let free = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    cfg["veilid_port"] = free.local_addr().unwrap().port().into();
-    drop(free);
-    assert_eq!(save(&cfg)["restarting"], true);
-    let saved = Instant::now();
-    wait("ripartenza", &mut || {
-        let waited = saved.elapsed().as_millis() as u64;
-        ask(&addr, &token, "GET", "/api/status", "").is_some_and(|(st, body)| {
-            let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-            st == 200 && v["uptime_ms"].as_u64().unwrap() < waited
-        })
-    });
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
-    let now = read();
-    assert_eq!(now["veilid_port"], cfg["veilid_port"]);
-    assert_eq!(now["max_uploads"], 7);
+    // La porta dei messaggi: il programma riparte, lascia libera quella di prima e ascolta su
+    // quella nuova. Anche tornando a una porta già usata.
+    let free = || {
+        let s = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        s.local_addr().unwrap().port()
+    };
+    let (a, b) = (free(), free());
+    let listens = |port: u16| std::net::TcpStream::connect(("127.0.0.1", port)).is_ok();
+    let mut previous = None;
+    for port in [a, b, a] {
+        let mut cfg = read();
+        cfg["veilid_port"] = port.into();
+        assert_eq!(save(&cfg)["restarting"], true);
+        let saved = Instant::now();
+        wait("ripartenza", &mut || {
+            let waited = saved.elapsed().as_millis() as u64;
+            ask(&addr, &token, "GET", "/api/status", "").is_some_and(|(st, body)| {
+                let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+                st == 200 && v["uptime_ms"].as_u64().unwrap() < waited
+            })
+        });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        let now = read();
+        assert_eq!(now["veilid_port"], port);
+        assert_eq!(now["max_uploads"], 7);
+        wait("ascolto sulla porta dei messaggi", &mut || listens(port));
+        if let Some(old) = previous.replace(port) {
+            assert!(!listens(old), "la porta di prima è ancora occupata");
+        }
+    }
+    // Su Windows il programma ripartito è un altro processo: `Kill` non lo ferma.
+    let _ = ask(&addr, &token, "POST", "/api/quit", "");
+    wait("chiusura", &mut || get().is_none());
 }

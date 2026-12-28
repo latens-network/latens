@@ -492,7 +492,7 @@ async function refresh() {
     });
     DLS = dls;
     $("#ver").textContent = "v" + st.version;
-    const color = { verde: "var(--ok)", giallo: "var(--warn)", rosso: "var(--bad)" }[st.reach?.status] || "var(--muted)";
+    const color = !st.network_ready ? "var(--warn)" : { verde: "var(--ok)", giallo: "var(--warn)", rosso: "var(--bad)" }[st.reach?.status] || "var(--muted)";
     $("#dot i").style.background = color;
     $("#dot span").textContent = st.network_ready ? T("gui.online") : st.network;
     const up = st.catalog && st.catalog.update;

@@ -55,6 +55,7 @@ fn main() {
             }
             std::thread::sleep(std::time::Duration::from_millis(500));
         }
+        latens_node::app::wait_message_port(&dir);
     } else if let Some(url) = already_running(&dir) {
         let _ = open::that(web::launch_url(&url));
         return;
