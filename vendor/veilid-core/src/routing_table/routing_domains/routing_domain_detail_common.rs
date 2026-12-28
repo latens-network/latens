@@ -201,9 +201,11 @@ impl RoutingDomainDetailCommon {
         }
         // LATENS PATCH: only UDP and TCP, the protocols a Latens node joins with. Upstream wants every
         // inbound protocol, and WebTransport (for browsers) stays unconfirmed behind a router.
+        // Upstream also wants the Direct class: a port opened on a router (UPnP or by hand) is
+        // Mapped or FullConeNAT, and Veilid gives those only after another node has reached it.
         [ProtocolType::UDP, ProtocolType::TCP].into_iter().all(|pt| {
             self.dial_info_details.iter().any(|did| {
-                did.class == DialInfoClass::Direct && did.dial_info.protocol_type() == pt
+                !did.class.requires_signal() && did.dial_info.protocol_type() == pt
             })
         })
     }

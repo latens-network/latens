@@ -4,12 +4,13 @@
   sudo python3 ingressi.py BINARIO CARTELLA     (binario con la feature `diagnostica`)
 
 Rete: 2 nodi noti, 3 relay di avvio, 2 nodi normali con porte a caso (il 5 solo IPv4), uno dietro un router con
-le porte aperte a mano e uno dietro un router senza porte aperte.
+le porte aperte a mano (7), uno dietro un router senza porte aperte (8) e uno dietro un router che le apre da solo
+(9: UPnP, senza indirizzo pubblico nella configurazione, come una linea di casa; serve miniupnpd-iptables).
  1. i nodi raggiungibili diventano ingressi da soli, quello chiuso no;
  2. gli altri li imparano, anche quello dietro il router con le porte aperte;
  3. spenti tutti i nodi noti, un nodo che ha perso lo stato della rete rientra da loro.
 """
-import json, os, random, shutil, sys, time
+import json, os, random, shutil, subprocess, sys, time
 import testbed as tb
 
 # Rete mista: con BIN_OLD i nodi 3 e 6 (e il nodo noto 1) girano con quel binario, precedente agli ingressi.
@@ -40,6 +41,23 @@ def behind_router(i, ports):
     for proto, port in ports:
         tb.sh(r + f"iptables -t nat -A PREROUTING -i lt{i}n -p {proto} --dport {port} -j DNAT --to 192.168.50.2")
     return inner
+
+
+def upnp_router(i):
+    """Il router del nodo i apre le porte a richiesta (UPnP)."""
+    n, conf = tb.ns(i), os.path.join(ROOT, f"upnp{i}.conf")
+    # miniupnpd scrive solo nelle tabelle "legacy"; valgono insieme a quelle di nft.
+    for table, chain in (("nat", "PREROUTING"), ("filter", "FORWARD")):
+        tb.sh(f"ip netns exec {n} iptables-legacy -t {table} -N MINIUPNPD")
+        tb.sh(f"ip netns exec {n} iptables-legacy -t {table} -A {chain} -i lt{i}n -j MINIUPNPD")
+    tb.sh(f"ip netns exec {n} iptables-legacy -t nat -N MINIUPNPD-POSTROUTING")
+    tb.sh(f"ip netns exec {n} iptables-legacy -t nat -I POSTROUTING -o lt{i}n -j MINIUPNPD-POSTROUTING")
+    with open(conf, "w") as f:
+        f.write(f"ext_ifname=lt{i}n\nlistening_ip=rt{i}\nenable_upnp=yes\nenable_pcp_pmp=no\nsecure_mode=yes\n"
+                f"uuid=00000000-0000-0000-0000-{i:012d}\nallow 1024-65535 192.168.50.0/24 1024-65535\n"
+                "deny 0-65535 0.0.0.0/0 0-65535\n")
+    return subprocess.Popen(["ip", "netns", "exec", n, "miniupnpd", "-d", "-f", conf, "-P", os.path.join(ROOT, f"upnp{i}.pid")],
+                            stdout=open(os.path.join(ROOT, f"upnp{i}.log"), "w"), stderr=subprocess.STDOUT)
 
 
 def config(n, records, seeds, veilid=5150, relay=3340, public=None):
@@ -103,13 +121,13 @@ def wait(what, ok, nodes, secs):
 
 
 tb.clean(); tb.setup_bridge(); shutil.rmtree(ROOT, ignore_errors=True); os.makedirs(ROOT)
-os.system("for i in 7 8; do ip netns del casa$i 2>/dev/null; done")
+os.system("for i in 7 8 9; do ip netns del casa$i 2>/dev/null; done")
 LIM = float(os.environ.get("LIMITE", "1"))
-nodes, good = [], True
+nodes, good, upnp = [], True, None
 all_nodes = nodes
 try:
     boots, records = tb.start_bootstraps(Args, KEY, ROOT, random.Random(1))
-    apps = [tb.Node(i, "app", os.path.join(ROOT, f"nodo{i:04d}"), tb.LINKS[-1]) for i in range(2, 9)]
+    apps = [tb.Node(i, "app", os.path.join(ROOT, f"nodo{i:04d}"), tb.LINKS[-1]) for i in range(2, 10)]
     ids = [tb.relay_identity(BIN, n.data) for n in apps[:3]]
     seeds = [f"{h}@http://{tb.node_ip(n.i)}:3340" for h, n in zip(ids, apps)]
     nodes = boots + apps; all_nodes = nodes
@@ -119,12 +137,14 @@ try:
         public = f"http://{tb.node_ip(n.i)}:"
         if n.i < 5: config(n, records, seeds, public=public + "3340")
         elif n.i < 7: config(n, records, seeds, 23000 + n.i, 33000 + n.i, public + str(33000 + n.i))
+        elif n.i == 9: config(n, records, seeds, 23000 + n.i, 33000 + n.i)
         else: config(n, records, seeds, 23000 + n.i, 33000 + n.i, public + str(33000 + n.i))
         name = tb.ns(n.i)
-        if n.i in (5, 7, 8):   # solo IPv4, come molte linee di casa
+        if n.i in (5, 7, 8, 9):   # solo IPv4, come molte linee di casa
             tb.sh(f"ip netns exec {name} sysctl -qw net.ipv6.conf.all.disable_ipv6=1")
         if n.i == 7: name = behind_router(7, [("tcp", 23007), ("udp", 23007), ("tcp", 33007)])
         if n.i == 8: name = behind_router(8, [("tcp", 33008)])   # solo il relay, non i messaggi
+        if n.i == 9: name = behind_router(9, []); upnp = upnp_router(9)
         n.space = name
     real_ns = tb.ns
     tb.ns = lambda i: next((n.space for n in apps if n.i == i), real_ns(i))
@@ -136,7 +156,7 @@ try:
         b.start(OLD, ["bootstrap", "--network-key", KEY, "--public-host", tb.node_ip(1), "--veilid-port", "5150", "--data", b.data], tb.env_for())
     good &= wait("i nodi raggiungibili sono ingressi", lambda s: all(v[0] for v in s.values()), opened, 2400)
     if not good:
-        debug(apps[5], "dialinfo")
+        debug(apps[5], "dialinfo"); debug(apps[7], "dialinfo")
         print("connessione al nodo 7:", tb.sh(f"ip netns exec lt2 bash -c 'timeout 5 bash -c \"</dev/tcp/{tb.node_ip(7)}/23007\" && echo aperta || echo chiusa'", check=False))
         sys.exit("fermo qui")
     good &= wait("tutti conoscono gli altri ingressi", lambda s: all(v[1] >= len(opened) - 1 for v in s.values()), opened, 1800)
@@ -150,8 +170,8 @@ try:
     good &= not closed[0]
     known = [e["addr"] for e in json.load(open(os.path.join(apps[3].data, "ingressi.json")))["entries"]]
     print("ingressi del nodo 5:", known)
-    behind = f"{tb.node_ip(7)}:23007" in known
-    print("OK  " if behind else "FALLITO", "c'è quello dietro il router con le porte aperte"); good &= behind
+    behind = all(f"{tb.node_ip(i)}:{23000 + i}" in known for i in (7, 9))
+    print("OK  " if behind else "FALLITO", "ci sono i due dietro un router con le porte aperte, a mano o da solo"); good &= behind
 
     # Nodi noti spenti; il nodo 6 riparte senza la memoria di Veilid.
     v = apps[3] if OLD else apps[4]
@@ -164,6 +184,7 @@ try:
     print("OK  " if not s[2] else "FALLITO", "controprova: senza ingressi imparati resta fuori", s); good &= not s[2]
 finally:
     for n in nodes: n.stop()
-    os.system("for i in 7 8; do ip netns del casa$i 2>/dev/null; done"); tb.clean()
+    if upnp: upnp.kill()
+    os.system("for i in 7 8 9; do ip netns del casa$i 2>/dev/null; done"); tb.clean()
 print("RISULTATO:", "tutto bene" if good else "qualcosa non va")
 sys.exit(not good)

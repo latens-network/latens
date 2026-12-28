@@ -15,7 +15,7 @@ jobs:
       matrix: { vecchia: ["", "v0.3.1"] }
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y capnproto protobuf-compiler iproute2 iptables curl
+      - run: sudo apt-get update && sudo apt-get install -y capnproto protobuf-compiler iproute2 iptables miniupnpd-iptables curl
       - uses: Swatinem/rust-cache@v2
         with: { cache-on-failure: true }
       - name: Compila
