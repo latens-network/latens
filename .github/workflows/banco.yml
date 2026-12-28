@@ -1,0 +1,37 @@
+# Prove con nodi veri in una rete isolata (sim/testbed): serve un kernel con IPv6.
+name: Banco di prova
+on:
+  push:
+    branches: ["banco/**"]
+permissions:
+  contents: read
+jobs:
+  ingressi:
+    runs-on: ubuntu-24.04
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: { vecchia: ["", "v0.3.1"] }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y capnproto protobuf-compiler iproute2 iptables curl
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - name: Compila
+        run: cargo build -p latens-node --bin latens --features diagnostica
+      - name: Nodi di ingresso
+        run: |
+          cp target/debug/latens /tmp/latens-banco
+          if [ -n "${{ matrix.vecchia }}" ]; then
+            git fetch -q --depth 1 origin tag ${{ matrix.vecchia }} && git worktree add -q /tmp/vecchia ${{ matrix.vecchia }}
+            (cd /tmp/vecchia && cargo build -p latens-node --bin latens --features diagnostica --target-dir /tmp/tv)
+            export BIN_OLD=/tmp/tv/debug/latens
+          fi
+          cd sim/testbed
+          sudo BIN_OLD=$BIN_OLD DIAG=1 PYTHONUNBUFFERED=1 python3 ingressi.py /tmp/latens-banco /tmp/ingressi
+      - if: always()
+        run: sudo tar czf /tmp/log.tgz $(sudo find /tmp/ingressi -name 'nodo.log' -o -name "ingressi.json")
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "log${{ matrix.vecchia }}", path: /tmp/log.tgz }

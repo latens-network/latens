@@ -514,6 +514,7 @@ async function refresh() {
       [T("gui.st.reputation"), st.reputation[0] ? T("gui.st.reputation_v", st.reputation[0], st.reputation[1], st.reputation[2]) : T("gui.st.reputation_none")],
       [T("gui.st.traffic"), st.veilid_traffic ? traffico(st.veilid_traffic) : "—"],
       [T("gui.st.veilid_port"), st.veilid_port ? T("gui.st.veilid_port_v", st.veilid_port) : T("gui.st.random")],
+      [T("gui.st.entry"), T(st.entry ? "gui.st.entry_yes" : "gui.st.entry_no", st.entries_known)],
       [T("gui.st.tokens"), T("gui.st.tokens_v", st.tokens[0], st.tokens[1])],
       [T("gui.st.uploads"), T("gui.st.uploads_v", st.uploads[0], st.uploads[1]) + (st.uploads[2] + st.uploads[3] ? T("gui.st.uploads_queue", st.uploads[2] + st.uploads[3], st.uploads[2]) : "")],
       [T("gui.st.shares"), T("gui.st.shares_v2", st.shares, st.announced)],

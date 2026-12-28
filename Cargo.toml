@@ -18,4 +18,9 @@ serde = { version = "1", features = ["derive"] }
 
 [workspace]
 members = [".", "crates/latens-node", "spikes/relay-transfer", "spikes/veilid-msg"]
+exclude = ["vendor"]
 resolver = "2"
+
+# Vedi vendor/README.md: una sola funzione cambiata.
+[patch.crates-io]
+veilid-core = { path = "vendor/veilid-core" }

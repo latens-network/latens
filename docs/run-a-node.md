@@ -91,6 +91,9 @@ take a few hours to be used: this is intended.
 If the server has a private address behind the provider's NAT (common on large cloud platforms), write its
 public address in *Settings*, for example `http://203.0.113.7:37877`, and save.
 
+Once the message port has been found reachable, the node also helps new nodes to join the network. There is
+nothing to configure: *Entry node* in the *Status* tab says whether it does. It takes little traffic.
+
 ## Limit the bandwidth
 
 By default there is no limit. In *Settings*:

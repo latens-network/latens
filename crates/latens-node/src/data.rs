@@ -54,6 +54,12 @@ pub struct RelayPages {
     pub ann: Mutex<Vec<u8>>,
     /// `GET /latens-peers`: l'elenco firmato dei relay che conosce (`PeerList` codificata).
     pub peers: Mutex<Vec<u8>>,
+    /// `GET /latens-entry`: la dichiarazione firmata di nodo di ingresso (vedi
+    /// [`crate::entry`]); vuota = questo nodo non lo è.
+    pub entry: Mutex<Vec<u8>>,
+    /// Ultima volta che un altro nodo ha detto di aver provato l'ingresso con successo. Serve
+    /// solo a mostrarlo in Stato: chiunque può dirlo, e non cambia niente per gli altri.
+    pub entry_confirmed: Mutex<Option<std::time::Instant>>,
 }
 
 /// Percorso dell'annuncio firmato del relay.
@@ -624,10 +630,19 @@ async fn answer_local(
             (Some(_), Some(nonce)) => Ask::Identity(nonce),
             (Some(_), None) => Ask::Bad,
         }
-    } else if path == RELAY_ANN_PATH.as_bytes() || path == RELAY_PEERS_PATH.as_bytes() {
+    } else if path == RELAY_ANN_PATH.as_bytes()
+        || path == RELAY_PEERS_PATH.as_bytes()
+        || path == crate::entry::ENTRY_PATH.as_bytes()
+        || path == crate::entry::ENTRY_OK_PATH.as_bytes()
+    {
         let Some(pages) = pages else { return false };
+        if path == crate::entry::ENTRY_OK_PATH.as_bytes() && !peer.is_loopback() {
+            *pages.entry_confirmed.lock().unwrap() = Some(std::time::Instant::now());
+        }
         let body = if path == RELAY_ANN_PATH.as_bytes() {
             pages.ann.lock().unwrap().clone()
+        } else if path.starts_with(crate::entry::ENTRY_PATH.as_bytes()) {
+            pages.entry.lock().unwrap().clone()
         } else {
             pages.peers.lock().unwrap().clone()
         };
@@ -1192,6 +1207,14 @@ mod gate_tests {
             check_identity(addr, &id.public()).await.unwrap(),
             Some(ann_tag(b"annuncio nuovo"))
         );
+        // La dichiarazione di nodo di ingresso: niente finché non c'è.
+        use crate::entry::{ENTRY_OK_PATH, ENTRY_PATH};
+        assert!(fetch_page(addr, &Who::Any, ENTRY_PATH, 1000).await.is_err());
+        *pages.entry.lock().unwrap() = b"ingresso".to_vec();
+        for p in [ENTRY_PATH, ENTRY_OK_PATH] {
+            let got = fetch_page(addr, &Who::Any, p, 1000).await.unwrap();
+            assert_eq!(got, b"ingresso");
+        }
         // Dietro il proxy il relay vero risponde come sempre.
         check_relay(addr, &Who::Plain).await.unwrap();
         // Indirizzi IPv6 della stessa /64 contano come uno; l'elenco dei pari ha anche un

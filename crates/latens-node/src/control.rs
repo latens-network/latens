@@ -843,6 +843,7 @@ impl VeilidControl {
             Some(ip) => {
                 let addr = std::net::SocketAddr::new(ip, port).to_string();
                 config.network.protocol.udp.listen_address = addr.clone();
+                config.network.protocol.webtransport.listen_address = addr.clone();
                 config.network.protocol.tcp.listen_address = addr;
                 // Più nodi sulla stessa macchina: niente WebSocket, che ascolterebbero tutti
                 // sulla porta predefinita.
@@ -851,10 +852,18 @@ impl VeilidControl {
             None if settings.listen_port.is_some() => {
                 config.network.protocol.udp.listen_address = format!(":{port}");
                 config.network.protocol.tcp.listen_address = format!(":{port}");
+                // Sulla stessa porta anche WebSocket e WebTransport: da soli Veilid li metterebbe
+                // sulla 5150, che direbbe a tutti che qui c'è un nodo, e che dietro un firewall
+                // resterebbe chiusa (un nodo di ingresso dev'essere raggiungibile su ogni
+                // protocollo).
+                config.network.protocol.ws.listen_address = format!(":{port}");
+                config.network.protocol.webtransport.listen_address = format!(":{port}");
             }
             None => {}
         }
-        if settings.bootstrap_server {
+        // Ogni nodo della rete di Latens con una porta fissa è pronto a fare da ingresso: Veilid
+        // risponde solo se altri nodi l'hanno trovato raggiungibile (vedi `entry`).
+        if settings.bootstrap_server || (private && settings.listen_port.is_some()) {
             config.network.routing_table.serve_direct_bootstrap = true;
         }
         if settings.bootstrap_only {
@@ -878,6 +887,11 @@ impl VeilidControl {
             {
                 let addr = std::net::SocketAddr::new(ip, port).to_string();
                 config.network.protocol.udp.public_address = Some(addr.clone());
+                // Anche per il WebSocket: dietro un router, con le porte aperte a mano, Veilid
+                // non lo saprebbe e il nodo non farebbe da ingresso.
+                if config.network.protocol.ws.listen {
+                    config.network.protocol.ws.url = Some(format!("ws://{addr}/ws"));
+                }
                 config.network.protocol.tcp.public_address = Some(addr);
                 config.network.detect_address_changes = Some(false);
             }

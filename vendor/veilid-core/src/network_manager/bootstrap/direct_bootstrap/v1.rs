@@ -1,0 +1,76 @@
+use super::*;
+
+impl_veilid_log_facility!("net");
+
+/// The B01T reply a node of the previous version parses
+#[derive(Clone, Debug, Serialize)]
+pub struct BootV1Response {
+    /// The legacy record lines this node serves, verbatim
+    pub records: Vec<String>,
+    /// The peer info of the nodes those lines name, in the JSON shape of 0.5.8
+    pub peers: Vec<legacy_json::LegacyPeerInfo>,
+}
+
+impl NetworkManager {
+    /// Build the B01T response from the legacy lines this node serves.
+    /// Answers an unauthenticated packet, so this touches no resolver and does no I/O:
+    /// records come from the routing domain, peer info from the routing table
+    pub fn boot_v1_response(&self) -> Option<BootV1Response> {
+        let routing_table = self.routing_table();
+        let routing_domain = RoutingDomain::PublicInternet;
+        let cache = routing_table.get_served_bootstrap_cache(routing_domain);
+
+        // Served verbatim, including versions this node could not parse
+        let records = cache.record_strings().to_vec();
+        if records.is_empty() {
+            return None;
+        }
+
+        // Add peer infos if we have them, only for the peers present in the records
+        let peers = self
+            .bootstrap_peer_info_for_records(cache.records())
+            .iter()
+            .map(|pi| legacy_json::LegacyPeerInfo::from_peer_info(pi))
+            .collect();
+
+        Some(BootV1Response { records, peers })
+    }
+
+    /// Direct bootstrap v1 request handler, answering nodes of the previous version
+    #[cfg_attr(
+        feature = "instrument",
+        instrument(level = "trace", target = "net", skip(self), ret, err, fields(__VEILID_LOG_KEY = self.log_key()))
+    )]
+    pub async fn handle_boot_v1_request(&self, flow: Flow) -> EyreResult<NetworkResult<()>> {
+        let Some(bootv1response) = self.boot_v1_response() else {
+            return Ok(NetworkResult::service_unavailable("no bootstrap records"));
+        };
+
+        // Serialize out bootstrap response
+        let json_bytes: Bytes = serialize_json(bootv1response).into();
+        veilid_log!(self trace "B01T reponse: {}", String::from_utf8_lossy(&json_bytes));
+
+        self.send_bootstrap_reply(flow, json_bytes).await
+    }
+
+    /// The peer info of the nodes the legacy lines name, from the table or our own publication
+    fn bootstrap_peer_info_for_records(&self, bsrecs: &[BootstrapRecord]) -> Vec<Arc<PeerInfo>> {
+        let routing_table = self.routing_table();
+        let routing_domain = RoutingDomain::PublicInternet;
+        let cur_ts = Timestamp::now();
+
+        bsrecs
+            .iter()
+            .filter_map(|bsrec| {
+                if routing_table.matches_own_public_key(bsrec.public_keys()) {
+                    return routing_table.get_published_peer_info(routing_domain);
+                }
+                let best_public_key = bsrec.public_keys().first()?;
+                let best_node_id = routing_table.generate_node_id(best_public_key).ok()?;
+                let nr = routing_table.lookup_node_id(best_node_id).ok().flatten()?;
+                nr.get_peer_info(routing_domain)
+            })
+            .filter(|peer_info| !peer_info.is_expired(cur_ts))
+            .collect()
+    }
+}

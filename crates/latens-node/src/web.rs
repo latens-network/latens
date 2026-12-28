@@ -324,6 +324,9 @@ struct StatusView {
     /// Identità del relay integrato (per fissarlo come relay di avvio su altri nodi).
     relay_id: Option<String>,
     veilid_port: u16,
+    /// Questo nodo fa da ingresso per i nuovi, e quanti altri ne conosce.
+    entry: bool,
+    entries_known: usize,
     tokens: (usize, usize),
     issuers_known: usize,
     relays_skipped: usize,
@@ -463,6 +466,8 @@ async fn status(State(ctx): State<Ctx>) -> Json<StatusView> {
         relays_waiting: app.relays.waiting(),
         relay_id: app.relay_id.get().cloned(),
         veilid_port: app.config.lock().unwrap().veilid_port,
+        entry: app.is_entry(),
+        entries_known: app.entries.len(),
         tokens: app.wallet.count(),
         issuers_known: app.relays.verifier.known_issuers(),
         relays_skipped: app.relays.skipped(),

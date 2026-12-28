@@ -55,6 +55,28 @@ know, and the relay is drawn among those. A party rejects a common list that doe
 least half of its own: neither side can narrow the draw to relays it controls (at most it doubles
 its odds). The hosting node reaches its own relay through localhost, so no NAT loopback is needed.
 
+## Entry nodes
+
+A node joins the message network through entry nodes. A new installation only has the known ones, listed in the
+app: ordinary nodes, tried before being added, and the list can be replaced in the settings.
+
+Every node that can be reached from outside becomes an entry node by itself, with no setting, even if its address
+changes now and then:
+
+1. it asks its own message port what a newcomer would ask. Veilid answers only if other nodes have already
+   found that port reachable. If it does, the relay of the same node serves a signed declaration
+   (`GET /latens-entry`);
+2. every node reads the declaration from the relays it has verified, repeats the test from outside, and
+   remembers (`ingressi.json`) only the entry nodes that answered. Nobody decides for the others, and an entry
+   node can only declare its own address;
+3. at start-up it uses up to eight remembered entry nodes, picked at random from different networks, together
+   with at least four known ones: false entry nodes cannot isolate it on their own. At most two are remembered
+   per network (/16, or /32 for IPv6), and they are forgotten after a week of silence.
+
+Nodes that do not know the page ignore it. The signature covers the bytes as received, so later versions can add
+fields, and the page has room for endorsements by other nodes, unused today: a future version can require them
+without breaking the older ones.
+
 Catalogue pseudonyms carry the same identity proof of work. Requests are removed from the request
 table when a round ends.
 

@@ -402,6 +402,8 @@ pub struct App {
     pub relay_id: OnceCell<String>,
     /// Rubrica dei relay: configurazione più quelli verificati, con memoria su disco.
     pub relays: Arc<RelayBook>,
+    /// Nodi di ingresso imparati dalla rete.
+    pub entries: Arc<crate::entry::EntryBook>,
     /// Gettoni di contributo ricevuti dalle verifiche.
     pub wallet: Arc<Wallet>,
     /// Chiavi con cui il nostro relay firma i gettoni per gli altri.
@@ -486,6 +488,10 @@ impl App {
             Arc::new(tokio::task::spawn_blocking(move || Identity::load_key(&data_dir2)).await??);
         let inbox = Arc::new(crate::inbox::Inbox::load_or_create(&data_dir)?);
         let relays = RelayBook::open(config.relays.clone(), config_seeds(&config), &data_dir);
+        let entries = crate::entry::EntryBook::load(
+            &data_dir,
+            crate::control::effective_network_key(config.network_key.as_deref()).as_deref(),
+        );
         let data_dir_for_private = data_dir.clone();
         let wallet = Wallet::load(&data_dir);
         let issuer = Issuer::new(&data_dir);
@@ -527,6 +533,7 @@ impl App {
             relay_pages: Arc::default(),
             relay_id: OnceCell::new(),
             relays,
+            entries,
             wallet,
             issuer,
             slots,
@@ -580,7 +587,15 @@ impl App {
             let mut records =
                 crate::servers::effective(key.as_deref(), c.servers.as_deref()).bootstrap_records;
             crate::relays::shuffle(&mut records);
-            records.truncate(crate::servers::BOOTSTRAP_PER_START);
+            // Ingressi imparati, mai al posto dei nodi noti.
+            let learned = match &key {
+                Some(_) => self.entries.pick(),
+                None => Vec::new(),
+            };
+            // Due voci per ingresso (TCP e UDP).
+            records.truncate(crate::entry::known_per_start(learned.len() / 2));
+            let mut bootstrap = c.bootstrap.clone();
+            bootstrap.extend(learned);
             for r in &c.bootstrap_records {
                 if !records.contains(r) {
                     records.push(r.clone());
@@ -592,7 +607,7 @@ impl App {
                 .as_deref()
                 .and_then(|u| crate::relays::public_socket(u).ok())
                 .map(|a| a.ip().to_string());
-            (key, c.bootstrap.clone(), records, c.bootstrap_server, host)
+            (key, bootstrap, records, c.bootstrap_server, host)
         };
         let public = network_key.is_none();
         let port = self.config.lock().unwrap().veilid_port;
@@ -628,6 +643,9 @@ impl App {
                 let control = Control::Veilid(c);
                 self.relays
                     .spawn_refresh(control.clone(), DIRECTORY_REFRESH_EVERY);
+                if !public {
+                    tokio::spawn(self.clone().entry_loop());
+                }
                 tokio::spawn(
                     self.inbox
                         .clone()
@@ -814,6 +832,7 @@ impl App {
                     );
                 }
                 publisher.update_peers(&self.relays);
+                self.update_own_entry(&relay_id, &url).await;
                 let note = if !publisher.announced() {
                     crate::tr!("cli.app.relay_reachable_not_announced")
                 } else if limit == 0 {
@@ -824,6 +843,7 @@ impl App {
                 self.set_relay(true, Some(url), note);
             } else {
                 verified = None;
+                self.relay_pages.entry.lock().unwrap().clear();
                 self.set_relay(true, Some(url), crate::tr!("cli.app.relay_not_reachable"));
             }
             self.relay_pause(if reachable {
@@ -832,6 +852,60 @@ impl App {
                 Duration::from_secs(60)
             })
             .await;
+        }
+    }
+
+    /// Si dichiara nodo di ingresso, o smette: vale solo se la porta dei messaggi risponde come
+    /// risponderebbe a un nuovo arrivato (Veilid lo fa solo se altri l'hanno raggiunta).
+    async fn update_own_entry(&self, relay_id: &relays::PowIdentity, relay_url: &str) {
+        let port = self.config.lock().unwrap().veilid_port;
+        // Da questo stesso computer: l'indirizzo della rete locale, o quello pubblico.
+        let local = self
+            .reach
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|r| r.local_ipv4)
+            .map(std::net::IpAddr::V4)
+            .or_else(|| relays::relay_socket(relay_url).ok().map(|a| a.ip()));
+        let serves = match local {
+            Some(ip) if port >= relays::MIN_RELAY_PORT => {
+                crate::entry::check_entry(std::net::SocketAddr::new(ip, port))
+                    .await
+                    .is_ok()
+            }
+            _ => false,
+        };
+        *self.relay_pages.entry.lock().unwrap() = if serves {
+            crate::entry::sign_page(relay_id, port)
+        } else {
+            Vec::new()
+        };
+    }
+
+    /// Questo nodo fa da ingresso per i nuovi, e un altro nodo l'ha provato da fuori.
+    pub fn is_entry(&self) -> bool {
+        !self.relay_pages.entry.lock().unwrap().is_empty()
+            && self
+                .relay_pages
+                .entry_confirmed
+                .lock()
+                .unwrap()
+                .is_some_and(|t| t.elapsed() < crate::entry::CONFIRMED_FOR)
+    }
+
+    /// Impara i nodi di ingresso dai relay verificati, un po' per volta.
+    async fn entry_loop(self: Arc<Self>) {
+        // Il primo giro presto, ma dopo che la rubrica ha provato i suoi relay.
+        tokio::time::sleep(Duration::from_secs(90)).await;
+        loop {
+            let own = self
+                .relay_id
+                .get()
+                .and_then(|id| crate::relay_book::parse_seed(id))
+                .map(|s| s.node);
+            self.entries.round(self.relays.verified(), own).await;
+            tokio::time::sleep(crate::entry::ROUND).await;
         }
     }
 

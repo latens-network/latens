@@ -6,6 +6,7 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+pub mod entry;
 pub mod app;
 pub mod autostart;
 pub mod catalog;

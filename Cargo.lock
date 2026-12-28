@@ -6764,8 +6764,6 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 [[package]]
 name = "veilid-core"
 version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7144b7db79d7e01a5c8c6ee3ad492a4343f58a3e4f70d848f6b2ab6b7de68d44"
 dependencies = [
  "arc-swap",
  "async-trait",

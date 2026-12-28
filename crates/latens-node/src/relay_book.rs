@@ -658,6 +658,16 @@ impl RelayBook {
         st.known.values().filter(|k| k.ok()).count()
     }
 
+    /// Identità e URL dei relay che rispondono ora alla prova diretta.
+    pub fn verified(&self) -> Vec<(Bytes32, String)> {
+        let st = self.state.lock().unwrap();
+        st.known
+            .values()
+            .filter(|k| k.ok())
+            .map(|k| (k.node, k.url.clone()))
+            .collect()
+    }
+
     /// Relay in memoria, compresi quelli che ora non rispondono.
     pub fn remembered_len(&self) -> usize {
         let st = self.state.lock().unwrap();
