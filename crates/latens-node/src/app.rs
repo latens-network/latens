@@ -904,7 +904,9 @@ impl App {
                 .get()
                 .and_then(|id| crate::relay_book::parse_seed(id))
                 .map(|s| s.node);
-            self.entries.round(self.relays.verified(), own).await;
+            self.entries
+                .round(self.relays.verified(), self.relays.standings(), own)
+                .await;
             tokio::time::sleep(crate::entry::ROUND).await;
         }
     }

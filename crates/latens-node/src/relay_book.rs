@@ -668,6 +668,29 @@ impl RelayBook {
             .collect()
     }
 
+    /// Per ogni relay che risponde ora: è un anziano? Lo è chi questo nodo vede in servizio da
+    /// tempo, un relay di avvio, o chi la **maggioranza dei relay di avvio** dice di conoscere
+    /// da tempo (per i nodi che si stanno mettendo in pari, vedi [`standing`]).
+    pub fn standings(&self) -> HashMap<Bytes32, bool> {
+        let t = now();
+        let st = self.state.lock().unwrap();
+        let mut out: HashMap<Bytes32, bool> = HashMap::new();
+        for k in st.known.values().filter(|k| k.ok() && k.first_seen > 0) {
+            let vouched = verdict(&k.vouched, &st.voters).filter(|_| k.caught_up);
+            let seed = st.active.iter().any(|s| s.node == k.node);
+            let c = standing(
+                String::new(),
+                k.first_seen,
+                vouched,
+                seed,
+                t,
+                self.probation,
+            );
+            *out.entry(k.node).or_default() |= c.senior;
+        }
+        out
+    }
+
     /// Relay in memoria, compresi quelli che ora non rispondono.
     pub fn remembered_len(&self) -> usize {
         let st = self.state.lock().unwrap();

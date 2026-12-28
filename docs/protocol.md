@@ -70,7 +70,9 @@ changes now and then:
    remembers (`ingressi.json`) only the entry nodes that answered. Nobody decides for the others, and an entry
    node can only declare its own address;
 3. at start-up it uses up to eight remembered entry nodes, picked at random from different networks, together
-   with at least four known ones: false entry nodes cannot isolate it on their own. At most two are remembered
+   with at least four known ones: false entry nodes cannot isolate it on their own. Long-standing nodes come
+   first and recent ones are at most a third. As for relays, a node judges by what it has seen, and a newcomer
+   by what most of the known relays say. At most two are remembered
    per network (/16, or /32 for IPv6), and they are forgotten after a week of silence.
 
 Nodes that do not know the page ignore it. The signature covers the bytes as received, so later versions can add

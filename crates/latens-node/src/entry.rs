@@ -8,7 +8,11 @@
 //!    dello stesso nodo serve una **dichiarazione firmata** (`GET /latens-entry`);
 //! 2. ogni nodo la legge dai relay che ha già verificato, e **rifà la prova da fuori** (chi ha
 //!    l'indirizzo pubblico scritto a mano può credersi raggiungibile senza esserlo). Si ricorda solo gli ingressi che hanno risposto a lui: non c'è nessuno che decide per tutti;
-//! 3. all'avvio si usano insieme qualche nodo noto e qualche ingresso imparato, a caso.
+//! 3. all'avvio si usano insieme qualche nodo noto e qualche ingresso imparato, a caso, dando la
+//!    precedenza a quelli **anziani**: visti in servizio da tempo da questo nodo o, per chi è
+//!    appena arrivato, attestati dalla maggioranza dei relay di avvio (i nodi noti). È la stessa
+//!    regola della rubrica dei relay. I nuovi si usano, ma in minoranza: chi accende
+//!    centinaia di nodi in un giorno non circonda chi entra.
 //!
 //! L'elenco condiviso è quindi quello dei relay, che già si scopre, si verifica e si passa da
 //! un nodo all'altro. L'indirizzo dell'ingresso è sempre quello del relay che lo dichiara:
@@ -76,6 +80,8 @@ pub const ROUND: Duration = Duration::from_secs(10 * 60);
 /// usano comunque insieme a loro.
 pub const LEARNED_PER_START: usize = 8;
 pub const KNOWN_WITH_LEARNED: usize = 4;
+/// Con meno ingressi anziani di così la rete è appena nata, e si usano tutti.
+const YOUNG_NETWORK: usize = 3;
 
 /// Ciò che la firma copre.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +165,11 @@ struct Entry {
     node: String,
     first_ok: u64,
     last_ok: u64,
+    /// Anziano all'ultima verifica (vedi [`RelayBook::standings`]).
+    ///
+    /// [`RelayBook::standings`]: crate::relay_book::RelayBook::standings
+    #[serde(default)]
+    senior: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -231,16 +242,35 @@ impl EntryBook {
         let mut all = self.entries.lock().unwrap().clone();
         all.retain(|e| usable(e, t));
         shuffle(&mut all);
+        // Prima gli anziani (l'ordine a caso resta dentro ogni gruppo), al massimo uno per rete.
+        all.sort_by_key(|e| !e.senior);
         let mut nets = std::collections::HashSet::new();
+        all.retain(|e| nets.insert(wide_network(e.addr.ip())));
+        let seniors = all.iter().filter(|e| e.senior).count();
+        if seniors >= YOUNG_NETWORK {
+            // I nuovi al massimo un terzo di quelli usati.
+            let new = LEARNED_PER_START / 3;
+            let old = seniors.min(LEARNED_PER_START - new);
+            let new = new.min(old / 2);
+            let mut kept = all.split_off(seniors);
+            all.truncate(old);
+            kept.truncate(new);
+            all.extend(kept);
+        }
         all.into_iter()
-            .filter(|e| nets.insert(wide_network(e.addr.ip())))
             .take(LEARNED_PER_START)
             .flat_map(|e| [format!("tcp://{}", e.addr), format!("udp://{}", e.addr)])
             .collect()
     }
 
     /// Un giro: per qualche relay verificato, legge la dichiarazione e prova l'ingresso.
-    pub async fn round(&self, relays: Vec<(Bytes32, String)>, own: Option<Bytes32>) {
+    /// `seniors`: per ogni relay che risponde, se è anziano.
+    pub async fn round(
+        &self,
+        relays: Vec<(Bytes32, String)>,
+        seniors: HashMap<Bytes32, bool>,
+        own: Option<Bytes32>,
+    ) {
         let mut due: Vec<(Bytes32, SocketAddr)> = {
             let mut tried = self.tried.lock().unwrap();
             let t = Instant::now();
@@ -264,9 +294,11 @@ impl EntryBook {
                 if found.is_some() {
                     self.tried_now(node, relay, true);
                 }
-                self.record(&node, relay.ip(), found, now());
+                let senior = seniors.get(&node).copied().unwrap_or(false);
+                self.record(&node, relay.ip(), found, senior, now());
             }
         }
+        self.update_seniors(&seniors);
         self.save();
     }
 
@@ -288,7 +320,7 @@ impl EntryBook {
 
     /// Registra l'esito per il relay `node` a questo indirizzo. Un ingresso già ricordato che
     /// non risponde resta fino a scadenza: può essere spento per poco.
-    fn record(&self, node: &Bytes32, ip: IpAddr, port: Option<u16>, t: u64) {
+    fn record(&self, node: &Bytes32, ip: IpAddr, port: Option<u16>, senior: bool, t: u64) {
         let id = hex(node);
         let mut v = self.entries.lock().unwrap();
         v.retain(|e| t.saturating_sub(e.last_ok) <= RETENTION_SECS);
@@ -305,16 +337,33 @@ impl EntryBook {
             .iter()
             .filter(|e| wide_network(e.addr.ip()) == wide)
             .collect();
-        // Rete piena: chi c'era prima non viene scalzato da chi arriva dopo.
-        if same.len() >= PER_WIDE || v.len() >= MAX_REMEMBERED {
-            return;
+        // Rete piena: chi c'era prima non viene scalzato da chi arriva dopo, ma un anziano
+        // prende il posto di un nuovo.
+        let (net_full, full) = (same.len() >= PER_WIDE, v.len() >= MAX_REMEMBERED);
+        if net_full || full {
+            let out = v.iter().position(|e| {
+                senior && !e.senior && (!net_full || wide_network(e.addr.ip()) == wide)
+            });
+            let Some(i) = out else { return };
+            v.remove(i);
         }
         v.push(Entry {
             addr,
             node: id,
             first_ok,
             last_ok: t,
+            senior,
         });
+    }
+
+    /// Chi è anziano cambia nel tempo. Di chi ora non risponde vale l'ultima notizia.
+    fn update_seniors(&self, seniors: &HashMap<Bytes32, bool>) {
+        let by_id: HashMap<String, bool> = seniors.iter().map(|(n, s)| (hex(n), *s)).collect();
+        for e in self.entries.lock().unwrap().iter_mut() {
+            if let Some(s) = by_id.get(&e.node) {
+                e.senior = *s;
+            }
+        }
     }
 
     fn save(&self) {
@@ -411,16 +460,16 @@ mod tests {
         let ip = |s: &str| s.parse::<IpAddr>().unwrap();
         // Cento nodi falsi nella stessa rete: ne restano due.
         for i in 0..100u8 {
-            b.record(&[i; 32], ip(&format!("45.10.{i}.7")), Some(5150), t);
+            b.record(&[i; 32], ip(&format!("45.10.{i}.7")), Some(5150), false, t);
         }
         assert_eq!(b.len(), PER_WIDE);
-        b.record(&[200; 32], ip("93.40.1.2"), Some(24000), t);
+        b.record(&[200; 32], ip("93.40.1.2"), Some(24000), false, t);
         assert_eq!(b.len(), 3);
         // L'IP cambia: la voce si sposta, non si aggiunge.
-        b.record(&[200; 32], ip("151.20.1.2"), Some(24000), t);
+        b.record(&[200; 32], ip("151.20.1.2"), Some(24000), false, t);
         assert_eq!(b.len(), 3);
         // Una prova fallita non cancella; una settimana di silenzio sì.
-        b.record(&[200; 32], ip("151.20.1.2"), None, t + 3600);
+        b.record(&[200; 32], ip("151.20.1.2"), None, false, t + 3600);
         assert_eq!(b.len(), 3);
         // Uno solo per rete, due voci (TCP e UDP) ciascuno.
         let picked = b.pick();
@@ -433,9 +482,47 @@ mod tests {
             &[200; 32],
             ip("151.20.1.2"),
             None,
+            false,
             t + RETENTION_SECS + 7200,
         );
         assert!(b.is_empty());
+    }
+
+    #[test]
+    fn un_ondata_di_ingressi_nuovi_resta_in_minoranza() {
+        let dir = tempfile::tempdir().unwrap();
+        let b = EntryBook::load(dir.path(), None);
+        let t = now();
+        let ip = |a: u8, b: u8| IpAddr::from([a, b, 1, 1]);
+        // Sei anziani e cento nuovi, tutti in reti diverse.
+        for i in 0..6u8 {
+            b.record(&[i; 32], ip(93, i), Some(5150), true, t);
+        }
+        for i in 0..100u8 {
+            b.record(&[100 + i; 32], ip(45, i), Some(5150), false, t);
+        }
+        for _ in 0..50 {
+            let p = b.pick();
+            let new = p.iter().filter(|e| e.starts_with("tcp://45.")).count();
+            let old = p.iter().filter(|e| e.starts_with("tcp://93.")).count();
+            assert_eq!((old, new), (6, 2), "{p:?}");
+        }
+        // Un anziano entra anche dove i nuovi hanno già occupato la rete.
+        b.record(
+            &[210; 32],
+            "45.0.9.9".parse().unwrap(),
+            Some(5150),
+            false,
+            t,
+        );
+        b.record(&[211; 32], "45.0.8.8".parse().unwrap(), Some(5150), true, t);
+        let v = b.entries.lock().unwrap().clone();
+        assert!(v
+            .iter()
+            .any(|e| e.addr.ip() == "45.0.8.8".parse::<IpAddr>().unwrap()));
+        // Nessun anziano (rete appena nata): si usano tutti, fino al massimo.
+        b.update_seniors(&(0..=255u8).map(|i| ([i; 32], false)).collect());
+        assert_eq!(b.pick().len(), 2 * LEARNED_PER_START);
     }
 
     #[test]
