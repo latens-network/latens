@@ -16,7 +16,7 @@ eseguire un programma qualsiasi su tutti i nodi**. Per questo la proposta parte 
 | Pericolo | Difesa |
 |---|---|
 | Qualcuno prende l'account GitHub e pubblica un pacchetto falso | La firma si fa con una chiave che **non sta su GitHub** |
-| La chiave viene rubata | Più chiavi e una soglia (sezione 3); la chiave rubata si può sostituire |
+| La chiave viene rubata | La chiave principale, tenuta scollegata, la sostituisce; più avanti, una soglia di più firme (sezione 3). Le versioni già installate nel frattempo restano un danno |
 | Un nodo malevolo annuncia una versione inesistente | L'annuncio non basta: serve il manifesto firmato |
 | Si ripropone una versione vecchia con un difetto noto | Si installa solo una versione superiore a quella in uso |
 | Si nasconde l'aggiornamento a un nodo | Se più nodi dichiarano una versione che non si riesce a ottenere, la scheda Stato lo dice |
@@ -38,9 +38,16 @@ pubbliche ammesse e quante firme servono. Senza firme sufficienti non si install
 | **B. Una chiave, fuori da GitHub** | Semplice, protegge dal furto dell'account | Una persona sola decide per tutti; persa la chiave, fine degli aggiornamenti |
 | **C. Più chiavi, soglia M su N** | Nessuno decide da solo; una chiave persa o rubata si sostituisce | Servono più persone fidate, che oggi non ci sono |
 
-**Proposta: C, partendo da 1 su 2.** Oggi due chiavi (una in uso, una di riserva custodita
-altrove) e ne basta una. Appena ci sono altri contributori si passa a 2 su 3 o 3 su 5 con un
-manifesto che cambia l'elenco, firmato dalle chiavi vecchie: nessuno deve reinstallare.
+**Proposta: C, partendo da due chiavi con compiti diversi.**
+
+- La **chiave delle versioni** firma i manifesti e si usa a ogni pubblicazione.
+- La **chiave principale** resta scollegata da Internet e serve solo a cambiare l'elenco delle
+  chiavi ammesse e la soglia. Se la prima viene rubata o persa, la principale la sostituisce; chi
+  ruba la prima non può escludere la principale.
+
+Appena ci sono altri contributori si passa, per entrambi i compiti, a 2 su 3 o 3 su 5: basta un
+nuovo elenco firmato dalla chiave principale e nessuno deve reinstallare. Chi rubasse la chiave
+principale controllerebbe invece tutto: per questo non va mai su un computer in rete.
 
 Finché la soglia è 1, chi ha la chiave ha un potere che gli altri non hanno. Va scritto nel README
 tra i punti deboli. Lo limitano tre cose:
@@ -118,7 +125,7 @@ continuano a funzionare.
 
 ## 9. Da decidere
 
-1. **Chiavi:** opzione C partendo da 1 su 2? Dove stanno le due chiavi?
+1. **Chiavi:** opzione C partendo da due chiavi con compiti diversi? Dove si custodisce la principale?
 2. **Predefinito sui computer:** *Automatici* o *Avvisami soltanto*?
 3. **Pacchetto da GitHub** all'inizio, e dalla rete di Latens più avanti?
 4. **Ritardo massimo** di 3 giorni, 6 ore se urgente?
