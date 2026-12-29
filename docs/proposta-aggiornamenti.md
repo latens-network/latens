@@ -94,7 +94,7 @@ non arriveranno mai al canale stabile, ed è normale.
 - quanti nodi hanno la versione di prova, già visibile a tutti perché ogni nodo che pubblica
   dichiara la propria;
 - un nodo di prova tornato alla versione precedente dichiara quale versione è fallita, senza il
-  motivo. Il dettaglio lo racconta chi vuole, con "Copia diagnostica" e una segnalazione.
+  motivo. Il dettaglio lo racconta chi vuole, con una segnalazione su GitHub.
 
 L'impostazione dice chiaramente che le versioni di prova possono avere difetti e che i nodi che
 pubblicano dichiarano di usarle. È sconsigliata a chi ha un solo nodo e ci tiene.
