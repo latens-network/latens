@@ -5,6 +5,7 @@ Latens è sperimentale: la rete è appena nata. / Latens is experimental: the ne
 - **Joining the network no longer depends on a few nodes.** Every node that can be reached from outside now helps new nodes to join, by itself and with no setting, even without IPv6, behind a router with the ports open, or with an address that changes now and then. Each node tests these entry nodes itself and remembers the ones that answer; long-standing ones come first, so a wave of fake nodes cannot surround a newcomer. The Status tab says whether your node is one of them.
 - **Settings apply as soon as you save,** including relay bandwidth limits (also to transfers under way), ports and number of uploads. Changing the message network or its port restarts Latens by itself.
 - **Port 5150 is no longer left open** when the node uses another port: two protocols of the message network stayed there even with random ports, and made a node easy to recognise. If you opened 5150 only for that, you can close it.
+- **"Online" now means that somebody is there:** until another node is connected, the top right corner keeps saying that Latens is connecting.
 - After a short restart, the Status tab no longer says that shares already visible to others are not in the catalogue yet.
 
 **0.3.1 — compatible with 0.3.0: update when you like.** Nothing changes in how Latens works.
