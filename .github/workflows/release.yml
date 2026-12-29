@@ -145,6 +145,39 @@ jobs:
           name: windows
           path: dist/*
 
+  attest:
+    # Prova di fattibilità (docs/proposta-aggiornamenti.md): attestazione di GitHub per tutti i
+    # pacchetti. Non pubblica niente. Solo questo job può chiedere firme.
+    needs: [linux, macos, windows]
+    if: always() && needs.linux.result == 'success' && needs.windows.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * | tee ../SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@v3
+        id: attest
+        with:
+          subject-path: dist/*
+      - name: Bundle
+        run: |
+          cp "${{ steps.attest.outputs.bundle-path }}" bundle.json
+          wc -c bundle.json
+          echo "BUNDLE $(gzip -9c bundle.json | base64 -w0)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attestation
+          path: |
+            bundle.json
+            SHA256SUMS.txt
+
   release:
     # Si pubblica anche se manca macOS (i runner macOS di GitHub a volte non arrivano):
     # i file macOS si aggiungono poi rilanciando i job falliti.
