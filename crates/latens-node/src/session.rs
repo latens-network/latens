@@ -81,6 +81,9 @@ const MAX_WAITING: usize = 32;
 /// Quanto si resta collegati a una fonte parziale che non ha più niente che ci serva: intanto può
 /// ricevere altri pezzi.
 const PARTIAL_IDLE: Duration = Duration::from_secs(70);
+/// Ogni quanto si prova a chiedere a una fonte parziale un pezzo che non ha detto di avere, se da lei
+/// non c'è altro da prendere.
+const UNLISTED_EVERY: Duration = Duration::from_secs(10);
 /// Pezzi promessi e non dati dopo i quali si lascia una fonte parziale.
 const PARTIAL_MISSES: usize = 3;
 /// Ogni quanto si cercano altre persone che scaricano la stessa cosa.
@@ -1591,11 +1594,21 @@ async fn attempt_source(
     }
     let mut misses = 0usize;
     let mut idle_since = Instant::now();
+    let mut last_try = Instant::now();
     let mut conn_bytes = 0u64;
     loop {
+        let mut unlisted = false;
         let next = {
             let mut p = pieces.lock().unwrap();
-            let next = p.take(source.have.as_ref()).map(|i| (i, p.request(i)));
+            let mut next = p
+                .take(source.have.as_ref())
+                .or_else(|| p.take_slow(source.have.as_ref()));
+            if next.is_none() && source.have.is_some() && last_try.elapsed() >= UNLISTED_EVERY {
+                last_try = Instant::now();
+                next = p.take_unlisted();
+                unlisted = next.is_some();
+            }
+            let next = next.map(|i| (i, p.request(i)));
             if next.is_none()
                 && source.have.is_some()
                 && !p.complete()
@@ -1631,16 +1644,24 @@ async fn attempt_source(
                     .await;
                 conn_bytes += stats.payload_bytes_read;
                 bytes.fetch_add(stats.payload_bytes_read, Ordering::Relaxed);
+                if let Some(m) = source.have.as_ref().filter(|_| unlisted) {
+                    // La mappa era vecchia: probabilmente ha anche gli altri.
+                    m.lock().unwrap().set(piece, true);
+                    last_try -= UNLISTED_EVERY;
+                }
                 let done = {
                     let mut p = pieces.lock().unwrap();
-                    p.finish(piece);
-                    progress
-                        .bytes
-                        .fetch_add(p.bytes_of(piece), Ordering::Relaxed);
+                    if p.finish(piece) {
+                        progress
+                            .bytes
+                            .fetch_add(p.bytes_of(piece), Ordering::Relaxed);
+                    }
                     p.done
                 };
                 progress.pieces_done.store(done, Ordering::Relaxed);
             }
+            // Non aveva detto di averlo: nessuna colpa.
+            Ok(Err(_)) if unlisted && conn.close_reason().is_none() => {}
             // Una mappa può essere vecchia o falsa: quel pezzo non lo si chiede più a lei.
             Ok(Err(_))
                 if source.have.is_some()

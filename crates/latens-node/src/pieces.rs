@@ -5,9 +5,10 @@
 //! pezzi hanno con un bit per pezzo ([`PieceMap`]).
 
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     path::Path,
     sync::{Arc, Mutex, Weak},
+    time::{Duration, Instant},
 };
 
 use anyhow::{ensure, Result};
@@ -25,6 +26,9 @@ const CHUNK: u64 = 1024;
 pub const MAX_MAP_PIECES: usize = 24 * 1024 * 8;
 /// Pezzi guardati al massimo per trovare il più raro.
 const LOOK: usize = 4096;
+/// Un pezzo chiesto da più di così, quando non ne restano altri, si chiede anche a una seconda fonte:
+/// la prima può essersi spenta.
+const SLOW: Duration = Duration::from_secs(15);
 
 /// Un pezzo: un intervallo di chunk di un blob.
 pub struct Piece {
@@ -94,6 +98,8 @@ pub struct Pieces {
     specs: Vec<Piece>,
     state: Vec<State>,
     todo: VecDeque<usize>,
+    /// Pezzi chiesti e non ancora arrivati: da quando, e se li abbiamo già chiesti a due fonti.
+    asked: HashMap<usize, (Instant, bool)>,
     pub done: usize,
     /// Pezzi già presenti in locale alla partenza.
     pub resumed: usize,
@@ -112,6 +118,7 @@ impl Pieces {
             specs: Vec::new(),
             state: Vec::new(),
             todo: VecDeque::new(),
+            asked: HashMap::new(),
             done: 0,
             resumed: 0,
             bytes_total: 0,
@@ -180,18 +187,58 @@ impl Pieces {
         }
         let i = self.todo.swap_remove_front(best?.1)?;
         self.state[i] = State::Inflight;
+        self.asked.insert(i, (Instant::now(), false));
         Some(i)
     }
 
-    pub fn finish(&mut self, p: usize) {
-        if self.state[p] == State::Inflight {
-            self.state[p] = State::Done;
-            self.done += 1;
+    /// Niente da chiedere con [`Self::take`], ma un'altra fonte tiene fermo un pezzo da un po': lo si
+    /// chiede anche a questa. Una volta sola per pezzo.
+    pub fn take_slow(&mut self, have: Option<&SharedMap>) -> Option<usize> {
+        self.take_older(have, SLOW)
+    }
+
+    fn take_older(&mut self, have: Option<&SharedMap>, age: Duration) -> Option<usize> {
+        if !self.todo.is_empty() {
+            return None;
         }
+        let have = have.map(|m| m.lock().unwrap().clone());
+        let (i, twice) = self
+            .asked
+            .iter_mut()
+            .filter(|(i, (t, twice))| {
+                !twice && t.elapsed() >= age && have.as_ref().is_none_or(|m| m.has(**i))
+            })
+            .max_by_key(|(_, (t, _))| t.elapsed())
+            .map(|(i, (_, twice))| (*i, twice))?;
+        *twice = true;
+        Some(i)
+    }
+
+    /// Un pezzo che questa fonte non ha detto di avere. La sua mappa arriva per un'altra strada, che
+    /// può interrompersi: se da lei non c'è altro da prendere, si prova.
+    pub fn take_unlisted(&mut self) -> Option<usize> {
+        let i = self.todo.pop_front()?;
+        self.state[i] = State::Inflight;
+        self.asked.insert(i, (Instant::now(), false));
+        Some(i)
+    }
+
+    /// Il pezzo è arrivato. `false` se lo aveva già dato un'altra fonte.
+    pub fn finish(&mut self, p: usize) -> bool {
+        match self.state[p] {
+            State::Done => return false,
+            State::Todo => self.todo.retain(|i| *i != p),
+            State::Inflight => {}
+        }
+        self.asked.remove(&p);
+        self.state[p] = State::Done;
+        self.done += 1;
+        true
     }
 
     pub fn give_back(&mut self, p: usize) {
         if self.state[p] == State::Inflight {
+            self.asked.remove(&p);
             self.state[p] = State::Todo;
             self.todo.push_front(p);
         }
@@ -407,6 +454,29 @@ mod tests {
         drop(a);
         assert_eq!(p.take(Some(&b)), Some(1));
         assert!(!p.complete());
+    }
+
+    #[tokio::test]
+    async fn un_pezzo_fermo_si_chiede_anche_ad_altri() {
+        let mut p = pieces(2).await;
+        let (x, y) = (p.take(None).unwrap(), p.take(None).unwrap());
+        let m = map(2, &[x]);
+        assert_eq!(p.take_slow(Some(&m)), None, "è appena stato chiesto");
+        assert_eq!(p.take_older(Some(&m), Duration::ZERO), Some(x));
+        assert_eq!(
+            p.take_older(Some(&m), Duration::ZERO),
+            None,
+            "una volta sola"
+        );
+        // La prima fonte rinuncia, la seconda lo porta: è fatto, e non si chiede più.
+        p.give_back(x);
+        assert!(p.finish(x) && !p.finish(x));
+        assert_eq!(p.take(None), None);
+        p.give_back(y);
+        // Fuori dalla mappa: si prova lo stesso.
+        assert_eq!(p.take(Some(&m)), None);
+        assert_eq!(p.take_unlisted(), Some(y));
+        assert!(p.finish(y) && p.complete());
     }
 
     #[tokio::test]
