@@ -136,6 +136,7 @@ pub async fn serve(app: Arc<App>) -> Result<String> {
         .route("/review/name", post(review_name))
         .route("/review/ignore", post(review_ignore))
         .route("/config", get(get_config).post(set_config))
+        .route("/news/accept", post(accept_news))
         .route("/relays", get(relays_view))
         .route("/servers", get(servers_view))
         .route("/lists", get(lists_view))
@@ -344,6 +345,8 @@ struct StatusView {
     downloads_active: usize,
     warnings: Vec<String>,
     update: crate::app::updates::UpdateView,
+    /// Versioni con novità da accettare.
+    news: Vec<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -464,6 +467,7 @@ async fn status(State(ctx): State<Ctx>) -> Json<StatusView> {
         .is_some_and(|c| c.traffic().is_some_and(|t| t.peers == 0));
     // Prima, non dentro: là i lucchetti presi per gli altri campi restano chiusi fino alla fine.
     let update = app.update_view();
+    let news = app.news();
     Json(StatusView {
         uptime_ms: app.started_at.elapsed().as_millis() as u64,
         version: env!("CARGO_PKG_VERSION"),
@@ -496,6 +500,7 @@ async fn status(State(ctx): State<Ctx>) -> Json<StatusView> {
         downloads_active,
         warnings,
         update,
+        news,
     })
 }
 
@@ -814,6 +819,11 @@ async fn update_now(State(ctx): State<Ctx>) -> StatusCode {
     StatusCode::ACCEPTED
 }
 
+async fn accept_news(State(ctx): State<Ctx>) -> Result<StatusCode, (StatusCode, String)> {
+    ctx.app.accept_news().map_err(err)?;
+    Ok(StatusCode::OK)
+}
+
 async fn update_postpone(State(ctx): State<Ctx>) -> StatusCode {
     ctx.app.postpone_update();
     StatusCode::OK
@@ -918,6 +928,8 @@ async fn set_config(
         // Enti e liste si gestiscono dal riquadro delle liste.
         cfg.list_issuers = cur.list_issuers.clone();
         cfg.disabled_lists = cur.disabled_lists.clone();
+        // Chi salva altro senza aver visto le novità non le ha scelte.
+        cfg.share_downloads = cfg.share_downloads.or(cur.share_downloads);
     }
     cfg.servers = crate::servers::to_config(cfg.servers.as_deref().unwrap_or_default())
         .map_err(|line| err(crate::tr!("cli.web.bad_server", line)))?;

@@ -1,6 +1,6 @@
 # Progetto: chi scarica fornisce anche
 
-Stato: **approvato il 30/12/2026**, in due versioni (sezione 9). Nessun codice scritto.
+Stato: **approvato il 30/12/2026**, in due versioni (sezione 9). La 0.5.0 è scritta nel ramo `prossima`.
 
 ## 1. Cosa cambia
 
@@ -22,7 +22,7 @@ rispondano. Niente entra nel catalogo e non serve nessuno pseudonimo.
 
 **Cosa ci si dice.** Una nuova offerta, *parziale*, con la mappa dei pezzi disponibili: 1 bit ogni
 4 MiB, cioè circa 1,3 KB per un file da 40 GB. Mentre il trasferimento è aperto chi fornisce manda la
-mappa aggiornata ogni 30 secondi.
+mappa aggiornata ogni 20 secondi.
 
 **Compatibilità.** È un messaggio nuovo: i nodi vecchi non lo riconoscono, rispondono "occupato"
 e continuano a usare solo le fonti complete. Non serve aggiornare tutti insieme.
@@ -156,7 +156,7 @@ priorità.
 4. Prove: 1 fonte lenta e 10 che scaricano, con e senza; la fonte che si spegne quando ha dato in tutto
    poco più di una copia; mappe false; nodi vecchi e nuovi insieme.
 
-**0.6.0 — il file resta disponibile dopo**
+**0.5.5 — il file resta disponibile dopo**
 
 1. Misura del costo degli pseudonimi.
 2. Il file finito resta in condivisione ed entra nel catalogo: secondo pseudonimo, attesa, scadenza.

@@ -574,5 +574,17 @@
  "gui.cfg.auto_update": "Automatycznie instaluj nowe wersje",
  "gui.cfg.auto_update_hint": "(dopiero po sprawdzeniu, że pochodzą z publicznego kodu; w przeciwnym razie Latens tylko powiadamia)",
  "gui.cfg.beta_updates": "Otrzymuj też wersje testowe",
- "gui.cfg.beta_updates_hint": "(mogą mieć usterki, a inne węzły widzą, że ich używasz)"
+ "gui.cfg.beta_updates_hint": "(mogą mieć usterki, a inne węzły widzą, że ich używasz)",
+ "gui.cfg.share_downloads": "Udostępniaj to, co pobieram",
+ "gui.cfg.share_downloads_hint": "(gdy pobierasz plik, inni mogą pobierać od ciebie części, które już masz)",
+ "gui.dl.sources_partial": "{0} pełnych + {1} częściowych",
+ "gui.news.title": "Nowości w wersji {0}",
+ "gui.news.accept": "Zaakceptuj wszystko",
+ "gui.news.settings": "Przejdź do Ustawień",
+ "gui.news.wait": "Dopóki nie wybierzesz, Latens działa jak dotąd.",
+ "gui.news.tag": "Nowość",
+ "gui.news.0.5.0.1": "**Kto pobiera, ten też udostępnia.** Gdy pobierasz plik, inni mogą pobierać od ciebie części, które już masz, a ty od nich. Jeśli źródło się wyłączy, pobierający i tak mogą skończyć, o ile razem mają wszystkie części.",
+ "gui.news.0.5.0.2": "Plik nie trafia do katalogu, a pliki prywatne są wyłączone. Po zakończeniu pobierania przestajesz go oferować.",
+ "gui.news.0.5.0.3": "Teraz plik może ci zaoferować także ktoś, kto ma tylko jego część: osobie prowadzącej relay łatwiej jest odkryć, kto go pobiera.",
+ "gui.news.0.5.0.4": "Dotyczy pobrań rozpoczętych po zaakceptowaniu. Możesz to wyłączyć w każdej chwili w Ustawieniach."
 }

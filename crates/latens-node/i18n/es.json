@@ -574,5 +574,17 @@
  "gui.cfg.auto_update": "Instalar automáticamente las versiones nuevas",
  "gui.cfg.auto_update_hint": "(solo tras comprobar que proceden del código público; si no, Latens solo te avisa)",
  "gui.cfg.beta_updates": "Recibir también las versiones de prueba",
- "gui.cfg.beta_updates_hint": "(pueden tener defectos, y los demás nodos ven que las usas)"
+ "gui.cfg.beta_updates_hint": "(pueden tener defectos, y los demás nodos ven que las usas)",
+ "gui.cfg.share_downloads": "Compartir lo que descargo",
+ "gui.cfg.share_downloads_hint": "(mientras descargas un archivo, los demás pueden tomar de ti las partes que ya tienes)",
+ "gui.dl.sources_partial": "{0} completas + {1} parciales",
+ "gui.news.title": "Novedades de la versión {0}",
+ "gui.news.accept": "Aceptar todo",
+ "gui.news.settings": "Ir a Ajustes",
+ "gui.news.wait": "Hasta que elijas, Latens sigue funcionando como antes.",
+ "gui.news.tag": "Novedad",
+ "gui.news.0.5.0.1": "**Quien descarga también proporciona.** Mientras descargas un archivo, los demás pueden tomar de ti las partes que ya tienes, y tú las suyas. Si la fuente se apaga, quienes lo descargan pueden terminar igualmente, siempre que entre todos tengáis todas las partes.",
+ "gui.news.0.5.0.2": "El archivo no entra en el catálogo y los archivos privados quedan fuera. Cuando termina la descarga, dejas de ofrecerlo.",
+ "gui.news.0.5.0.3": "Ahora también puede ofrecértelo quien solo tiene una parte del archivo: a quien gestiona un relay le resulta más fácil descubrir quién lo descarga.",
+ "gui.news.0.5.0.4": "Vale para las descargas que empieces después de aceptar. Puedes desactivarlo cuando quieras en Ajustes."
 }

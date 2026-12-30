@@ -37,6 +37,24 @@ with others, so that its pseudonym and its public IP do not appear at the same m
 4. The file arrives in 4 MiB pieces, from up to four sources by default, each over its own relay.
    Interrupted downloads resume from the pieces already held.
 
+### Exchanging pieces while downloading
+
+Since 0.5.0 a node that is downloading a file also watches the request table of that file, and answers with a
+*partial offer*: the relays it knows and a map with one bit for every 4 MiB piece. Nothing is added to the
+catalogue and no pseudonym is involved. It needs the user's consent, and is off until they choose.
+
+- Pieces are numbered in the same way by everyone: the files in the order of the folder's index, without
+  duplicates, each divided into 4 MiB blocks.
+- The requester asks each partial source only for pieces it has, starting from those held by the fewest
+  connected sources, in random order among equals. The last piece of a single file comes first, because it
+  proves the true size.
+- While a transfer is open the provider sends its updated map every 20 seconds.
+- Partial sources take at most half of the places while a complete source is connected. A source that fails to
+  deliver three promised pieces is dropped. False data is rejected piece by piece by the BLAKE3 check.
+- A node that already has a complete source looks for other downloaders with a request of version 7, which
+  complete sources ignore. Earlier versions ignore it too, and answer "busy" to a partial offer.
+- Files above roughly 800 GB do not exchange pieces: the map would not fit in a message.
+
 ## Relay directory and dynamic IPs
 
 Every reachable node is a relay. It signs an announcement (URL, bandwidth limit, private route

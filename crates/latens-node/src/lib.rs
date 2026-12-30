@@ -25,6 +25,7 @@ pub mod i18n;
 pub mod inbox;
 pub mod lists;
 pub mod load;
+pub mod pieces;
 pub mod presence;
 pub mod protect;
 pub mod relay_book;

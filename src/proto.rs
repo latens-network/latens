@@ -22,6 +22,10 @@ use serde::{Deserialize, Serialize};
 /// Versione del protocollo di trattativa.
 pub const VERSION: u8 = 6;
 
+/// Versione delle richieste rivolte solo a chi sta scaricando la stessa cosa: chi ha già una fonte
+/// completa non deve disturbare le altre. I nodi che non la conoscono la ignorano.
+pub const PARTIAL_VERSION: u8 = 7;
+
 /// Relay provati al massimo per una coppia, nell'ordine estratto: il primo più due riserve.
 pub const MAX_RELAY_ATTEMPTS: usize = 3;
 
@@ -85,6 +89,23 @@ pub enum Call {
         session: SessionId,
         offer: OfferId,
         attempt: u8,
+    },
+    /// Come [`Call::Offer`], da chi ha solo una parte dei pezzi perché li sta scaricando. I nodi che
+    /// non la conoscono rispondono [`Reply::Busy`].
+    OfferPartial {
+        session: SessionId,
+        offer: OfferId,
+        commit_b: Bytes32,
+        relays: Vec<String>,
+        /// Pezzi in tutto, e quali ha B: un bit per pezzo.
+        total: u32,
+        map: Vec<u8>,
+    },
+    /// Durante il trasferimento: i pezzi che B ha adesso.
+    Have {
+        session: SessionId,
+        offer: OfferId,
+        map: Vec<u8>,
     },
 }
 
@@ -241,6 +262,30 @@ pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Option<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// I messaggi nuovi stanno in fondo: quelli di prima non cambiano di un byte, e un nodo che non
+    /// li conosce non li confonde con altro.
+    #[test]
+    fn messaggi_nuovi_in_fondo() {
+        #[derive(Debug, Serialize, Deserialize)]
+        enum Before {
+            Offer(()),
+            Reveal(()),
+            Switch(()),
+        }
+        let have = Call::Have {
+            session: [1; 16],
+            offer: [2; 16],
+            map: vec![1],
+        };
+        assert!(decode::<Before>(&encode(&have)).is_none());
+        let switch = Call::Switch {
+            session: [1; 16],
+            offer: [2; 16],
+            attempt: 1,
+        };
+        assert_eq!(encode(&switch)[0], 2);
+    }
 
     fn relays() -> Vec<String> {
         (0..10)

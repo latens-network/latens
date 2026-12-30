@@ -574,5 +574,17 @@
  "gui.cfg.auto_update": "Neue Versionen automatisch installieren",
  "gui.cfg.auto_update_hint": "(erst nach der Prüfung, dass sie aus dem öffentlichen Code stammen; sonst weist Latens nur darauf hin)",
  "gui.cfg.beta_updates": "Auch Testversionen erhalten",
- "gui.cfg.beta_updates_hint": "(sie können Fehler haben, und andere Knoten sehen, dass Sie sie verwenden)"
+ "gui.cfg.beta_updates_hint": "(sie können Fehler haben, und andere Knoten sehen, dass Sie sie verwenden)",
+ "gui.cfg.share_downloads": "Teilen, was ich herunterlade",
+ "gui.cfg.share_downloads_hint": "(während Sie eine Datei herunterladen, können andere die Teile von Ihnen holen, die Sie schon haben)",
+ "gui.dl.sources_partial": "{0} vollständig + {1} teilweise",
+ "gui.news.title": "Neu in Version {0}",
+ "gui.news.accept": "Alles akzeptieren",
+ "gui.news.settings": "Zu den Einstellungen",
+ "gui.news.wait": "Bis Sie sich entscheiden, arbeitet Latens wie bisher.",
+ "gui.news.tag": "Neu",
+ "gui.news.0.5.0.1": "**Wer herunterlädt, stellt auch bereit.** Während Sie eine Datei herunterladen, können andere die Teile von Ihnen holen, die Sie schon haben, und Sie deren Teile. Geht die Quelle offline, können die Herunterladenden trotzdem fertig werden, sofern sie zusammen alle Teile haben.",
+ "gui.news.0.5.0.2": "Die Datei kommt nicht in den Katalog, und private Dateien bleiben ausgenommen. Ist der Download fertig, bieten Sie sie nicht mehr an.",
+ "gui.news.0.5.0.3": "Auch wer nur einen Teil der Datei hat, kann sie Ihnen nun anbieten: Für Betreiber eines Relays wird es leichter, herauszufinden, wer sie herunterlädt.",
+ "gui.news.0.5.0.4": "Es gilt für Downloads, die Sie nach dem Akzeptieren beginnen. In den Einstellungen können Sie es jederzeit ausschalten."
 }

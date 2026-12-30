@@ -179,6 +179,7 @@ pub async fn simulate(cfg: SimConfig) -> Result<()> {
                 slots: UploadSlots::new(4),
                 table: true,
                 inbox: true,
+                partial: None,
             });
             provider_tasks.push((f, tokio::spawn(p.serve()).abort_handle()));
             stores.push(mem);
@@ -267,6 +268,8 @@ pub async fn simulate(cfg: SimConfig) -> Result<()> {
             let opts = FetchOptions {
                 direct: Vec::new(),
                 direct_only: false,
+                partial: false,
+                layout: None,
                 max_sources: 3,
                 max_rounds: 3,
                 max_size: None,
@@ -328,6 +331,8 @@ pub async fn simulate(cfg: SimConfig) -> Result<()> {
                     let opts = FetchOptions {
                         direct: Vec::new(),
                         direct_only: false,
+                        partial: false,
+                        layout: None,
                         max_sources: 3,
                         max_rounds: 1,
                         max_size: None,

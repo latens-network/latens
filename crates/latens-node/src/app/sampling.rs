@@ -80,6 +80,8 @@ impl App {
         let opts = FetchOptions {
                 direct: Vec::new(),
                 direct_only: false,
+                partial: false,
+                layout: None,
             max_sources: 1,
             max_rounds: 1,
             max_size: Some(size),

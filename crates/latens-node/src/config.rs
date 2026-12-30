@@ -80,6 +80,9 @@ pub struct Config {
     pub auto_update: Option<bool>,
     /// Riceve anche le versioni di prova.
     pub beta_updates: bool,
+    /// Fornisce agli altri i pezzi di quello che sta scaricando; `None` = non ha ancora scelto, e
+    /// tutto resta com'era prima di questa funzione.
+    pub share_downloads: Option<bool>,
 }
 
 /// Un ente che firma liste di hash.
@@ -136,6 +139,7 @@ impl Default for Config {
             sample_network: true,
             auto_update: None,
             beta_updates: false,
+            share_downloads: None,
         }
     }
 }

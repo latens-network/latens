@@ -137,6 +137,8 @@ impl App {
         let opts = FetchOptions {
                 direct: Vec::new(),
                 direct_only: false,
+                partial: false,
+                layout: None,
             max_sources: 1,
             max_rounds: 2,
             max_size: Some(lists::MAX_LIST_BYTES as u64),

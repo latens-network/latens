@@ -813,6 +813,8 @@ impl App {
             // I blocchi non passano dalle tabelle delle richieste: quasi nessuno le
             // osserverebbe, e ogni tentativo costa scritture e letture in rete.
             direct_only: true,
+            partial: false,
+            layout: None,
             max_sources: 1,
             max_rounds: 1,
             max_size: Some(MAX_BLOCK_BYTES as u64),

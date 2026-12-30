@@ -6,7 +6,8 @@
 //! riprende da quelli mancanti.
 
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, HashSet},
+    path::PathBuf,
     sync::{
         atomic::{AtomicU64, AtomicUsize, Ordering},
         Arc, Mutex,
@@ -31,7 +32,8 @@ use latens::{
     directory::{acceptable, intersect},
     proto::{
         commit, decode, encode, open, pair_context, rank_relays, seal, table_keys, Bytes32, Call,
-        OfferId, Reply, Request, Role, SessionId, MAX_RELAY_ATTEMPTS, SWITCH_CODE, VERSION,
+        OfferId, Reply, Request, Role, SessionId, MAX_RELAY_ATTEMPTS, PARTIAL_VERSION, SWITCH_CODE,
+        VERSION,
     },
 };
 use tokio::task::JoinSet;
@@ -40,6 +42,7 @@ use crate::{
     control::{Control, IncomingCall},
     credits::{decode_token, encode_token, UploadSlots, Wallet},
     data::{new_secret, random32, relay_only_endpoint, GatedBlobs, ServeOutcome},
+    pieces::{load_layout, PieceMap, Pieces, SharedMap},
     relays::RelayBook,
 };
 
@@ -71,10 +74,21 @@ const MAX_QUEUED_OFFERS: usize = 16;
 const PIECE_STALL: Duration = Duration::from_secs(45);
 /// Quanto un'offerta può restare in coda presso un fornitore con i posti pieni.
 const QUEUE_WAIT: Duration = Duration::from_secs(10 * 60);
+/// Ogni quanto chi ha solo una parte dei pezzi dice quali ne ha di nuovi.
+const HAVE_EVERY: Duration = Duration::from_secs(20);
+/// Richieste che chi scarica tiene da parte finché non ha qualcosa da offrire.
+const MAX_WAITING: usize = 32;
+/// Quanto si resta collegati a una fonte parziale che non ha più niente che ci serva: intanto può
+/// ricevere altri pezzi.
+const PARTIAL_IDLE: Duration = Duration::from_secs(70);
+/// Pezzi promessi e non dati dopo i quali si lascia una fonte parziale.
+const PARTIAL_MISSES: usize = 3;
+/// Ogni quanto si cercano altre persone che scaricano la stessa cosa.
+const PARTIAL_ASK_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Con meno pezzi mancanti di così non si cerca nessuno: si finisce prima.
+const PARTIAL_MIN_MISSING: usize = 8;
 /// Quanto il richiedente aspetta che il fornitore annunci il relay successivo.
 const SWITCH_WAIT: Duration = Duration::from_secs(70);
-/// Dimensione di un pezzo: 4 MiB = 4096 chunk BLAKE3 da 1 KiB.
-const PIECE_CHUNKS: u64 = 4096;
 const CHUNK: u64 = 1024;
 
 fn now() -> u64 {
@@ -126,6 +140,8 @@ pub struct Provider {
     /// Vero: risponde anche alle richieste dalla casella postale. Solo per ciò che il nodo
     /// annuncia pubblicamente (registro e suoi blocchi): la casella non deve rivelare il resto.
     pub inbox: bool,
+    /// Il download di cui si offrono i pezzi già arrivati; `None` = si ha tutto il contenuto.
+    pub partial: Option<Arc<Progress>>,
 }
 
 impl Provider {
@@ -142,12 +158,22 @@ impl Provider {
         } else {
             self.control.listen_local(&file_hash)
         };
+        let waiting = Arc::new(tokio::sync::Semaphore::new(MAX_WAITING));
+        // Chi smette di offrire dimentica anche le richieste in attesa.
+        let _close = CloseOnDrop(waiting.clone());
         while let Some(sealed) = requests.recv().await {
             let Some(req) = open(&keys.seal_key, &sealed).and_then(|pt| decode::<Request>(&pt))
             else {
                 continue; // non decifrabile: rumore o spam
             };
-            if req.version != VERSION
+            let for_us = match &self.partial {
+                None => req.version == VERSION,
+                // Anche le nostre richieste arrivano qui: non ci si risponde da soli.
+                Some(p) => {
+                    [VERSION, PARTIAL_VERSION].contains(&req.version) && !p.is_ours(&req.session)
+                }
+            };
+            if !for_us
                 || now().saturating_sub(req.created) > REQUEST_MAX_AGE.as_secs()
                 || req.created > now() + crate::relays::MAX_CLOCK_SKEW_SECS
             {
@@ -155,7 +181,11 @@ impl Provider {
             }
             let me = self.clone();
             let allowed = allowed.clone();
+            let waiting = waiting.clone();
             tokio::spawn(async move {
+                if !me.something_to_offer(&req, waiting).await {
+                    return;
+                }
                 let tag = hex(&req.session[..4]);
                 match me.handle(req, allowed).await {
                     Ok(Some(t)) => {
@@ -173,6 +203,35 @@ impl Provider {
             });
         }
         Ok(())
+    }
+
+    /// Chi scarica può non avere ancora niente, o avere tutti i posti occupati: chi ha chiesto
+    /// resta in attesa ancora un po', e un'offerta gli serve anche tra un minuto.
+    async fn something_to_offer(
+        &self,
+        req: &Request,
+        waiting: Arc<tokio::sync::Semaphore>,
+    ) -> bool {
+        let Some(p) = &self.partial else {
+            return true;
+        };
+        let ready = || p.map().is_some() && !self.slots.full();
+        if ready() {
+            return true;
+        }
+        let Ok(_place) = waiting.clone().try_acquire_owned() else {
+            return false;
+        };
+        while now().saturating_sub(req.created) <= REQUEST_MAX_AGE.as_secs() {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            if waiting.is_closed() {
+                return false;
+            }
+            if ready() {
+                return true;
+            }
+        }
+        false
     }
 
     async fn handle(&self, req: Request, allowed: Arc<HashSet<Hash>>) -> Result<Option<String>> {
@@ -203,14 +262,37 @@ impl Provider {
         // Il posto si prende solo a connessione avvenuta: una richiesta non costa nulla.
         let mut permit = None;
         let queued = self.slots.full();
-        let msg = encode(&Call::Offer {
-            session,
-            offer,
-            commit_b: commit(&reveal_b, Role::Provider, &ctx),
-            size: self.size,
-            relays: my_relays.clone(),
-            queued,
-        });
+        let commit_b = commit(&reveal_b, Role::Provider, &ctx);
+        let (msg, allowed) = match &self.partial {
+            None => {
+                let msg = Call::Offer {
+                    session,
+                    offer,
+                    commit_b,
+                    size: self.size,
+                    relays: my_relays.clone(),
+                    queued,
+                };
+                (encode(&msg), allowed)
+            }
+            Some(p) => {
+                // Chi ha solo una parte non mette nessuno in coda.
+                let Some(map) = p.map().filter(|_| !queued) else {
+                    return Ok(None);
+                };
+                let msg = Call::OfferPartial {
+                    session,
+                    offer,
+                    commit_b,
+                    relays: my_relays.clone(),
+                    total: map.total() as u32,
+                    map: map.wire(),
+                };
+                // L'indice di una cartella può essere arrivato dopo l'inizio dell'ascolto.
+                let allowed = crate::data::allowed_hashes(&self.store, self.hash, self.kind).await;
+                (encode(&msg), Arc::new(allowed))
+            }
+        };
         // La route del richiedente può non essersi ancora propagata: un secondo tentativo.
         let raw = match self.control.call(&req.route, msg.clone()).await {
             Ok(r) => r,
@@ -322,6 +404,34 @@ impl Provider {
                 crate::tr!("cli.session.il_richiedente_ha_rivelato_un")
             );
         }
+
+        // Finché dura il trasferimento, A sa quali pezzi arrivano anche a noi.
+        let _have = self.partial.clone().map(|p| {
+            let (control, route) = (self.control.clone(), req.route.clone());
+            AbortOnDrop(tokio::spawn(async move {
+                let mut last = p.map();
+                let mut lost = 0;
+                while lost < 3 {
+                    tokio::time::sleep(HAVE_EVERY).await;
+                    let now = p.map();
+                    if now == last {
+                        continue;
+                    }
+                    let Some(map) = now.as_ref().map(PieceMap::wire) else {
+                        continue;
+                    };
+                    let msg = encode(&Call::Have {
+                        session,
+                        offer,
+                        map,
+                    });
+                    match control.call(&route, msg).await {
+                        Ok(_) => (last, lost) = (now, 0),
+                        Err(_) => lost += 1,
+                    }
+                }
+            }))
+        });
 
         // 3. Ordine dei relay estratto: il primo, e due riserve se quello non funziona.
         //    Serviamo solo l'endpoint di A.
@@ -452,127 +562,26 @@ impl Provider {
     }
 }
 
+struct CloseOnDrop(Arc<tokio::sync::Semaphore>);
+
+impl Drop for CloseOnDrop {
+    fn drop(&mut self) {
+        self.0.close();
+    }
+}
+
+/// Ferma un'attività quando chi l'ha avviata finisce, comunque finisca.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Coda dei pezzi
 // ---------------------------------------------------------------------------
-
-/// Un pezzo: un intervallo di chunk di un blob.
-struct Piece {
-    hash: Hash,
-    start: u64,
-    end: u64,
-    /// Byte veri (l'ultimo pezzo di un file è più corto).
-    bytes: u64,
-}
-
-/// Pezzi da scaricare, condivisi tra le connessioni verso i vari fornitori. Per un file
-/// sono pezzi di un solo blob; per una cartella, i pezzi di tutti i suoi file.
-struct Pieces {
-    specs: Vec<Piece>,
-    total: usize,
-    todo: VecDeque<usize>,
-    inflight: HashSet<usize>,
-    done: usize,
-    /// Pezzi già presenti in locale alla partenza.
-    resumed: usize,
-    /// Byte in tutto, e quelli già presenti in locale alla partenza.
-    bytes_total: u64,
-    bytes_have: u64,
-}
-
-impl Pieces {
-    fn empty() -> Self {
-        Self {
-            specs: Vec::new(),
-            total: 0,
-            todo: VecDeque::new(),
-            inflight: HashSet::new(),
-            done: 0,
-            resumed: 0,
-            bytes_total: 0,
-            bytes_have: 0,
-        }
-    }
-    fn request(&self, p: usize) -> GetRequest {
-        let s = &self.specs[p];
-        GetRequest::blob_ranges(
-            s.hash,
-            ChunkRanges::from(bao_tree::ChunkNum(s.start)..bao_tree::ChunkNum(s.end)),
-        )
-    }
-    fn take(&mut self) -> Option<usize> {
-        let p = self.todo.pop_front()?;
-        self.inflight.insert(p);
-        Some(p)
-    }
-    fn finish(&mut self, p: usize) {
-        if self.inflight.remove(&p) {
-            self.done += 1;
-        }
-    }
-    fn give_back(&mut self, p: usize) {
-        if self.inflight.remove(&p) {
-            self.todo.push_front(p);
-        }
-    }
-    fn complete(&self) -> bool {
-        self.done == self.total
-    }
-
-    /// Pezzi per alcuni intervalli di byte di un blob (campionamento): chunk da 1 KiB.
-    fn add_ranges(&mut self, hash: Hash, size: u64, ranges: &[(u64, u64)]) {
-        let num_chunks = size.div_ceil(CHUNK).max(1);
-        for &(a, b) in ranges {
-            let start = (a / CHUNK).min(num_chunks);
-            let end = b.min(size).div_ceil(CHUNK).clamp(start, num_chunks);
-            if end > start {
-                let bytes = (end * CHUNK).min(size) - start * CHUNK;
-                self.specs.push(Piece {
-                    hash,
-                    start,
-                    end,
-                    bytes,
-                });
-                self.bytes_total += bytes;
-                self.todo.push_back(self.specs.len() - 1);
-                self.total += 1;
-            }
-        }
-    }
-
-    /// Aggiunge i pezzi di un blob di `size` byte; quelli già completi in locale contano come fatti.
-    async fn add_blob(&mut self, store: &Store, hash: Hash, size: u64) {
-        let num_chunks = size.div_ceil(CHUNK).max(1);
-        let mut start = 0;
-        while start < num_chunks {
-            let end = (start + PIECE_CHUNKS).min(num_chunks);
-            let idx = self.specs.len();
-            let bytes = (end * CHUNK).min(size).saturating_sub(start * CHUNK);
-            self.specs.push(Piece {
-                hash,
-                start,
-                end,
-                bytes,
-            });
-            self.total += 1;
-            self.bytes_total += bytes;
-            let have = store
-                .remote()
-                .local_for_request(self.request(idx))
-                .await
-                .map(|l| l.is_complete())
-                .unwrap_or(false);
-            if have {
-                self.done += 1;
-                self.resumed += 1;
-                self.bytes_have += bytes;
-            } else {
-                self.todo.push_back(idx);
-            }
-            start = end;
-        }
-    }
-}
 
 /// Errori riconosciuti dal codice per tipo, non dal testo (che è tradotto).
 macro_rules! typed_error {
@@ -629,12 +638,14 @@ async fn init_pieces(
     size: u64,
     ranges: Option<&[(u64, u64)]>,
 ) -> Result<Pieces> {
-    let mut pieces = Pieces::empty();
-    match ranges {
-        None => pieces.add_blob(store, hash, size).await,
-        Some(r) => pieces.add_ranges(hash, size, r),
-    }
-    Ok(pieces)
+    Ok(match ranges {
+        None => Pieces::from_layout(store, &[(hash, size)]).await,
+        Some(r) => {
+            let mut p = Pieces::empty();
+            p.add_ranges(hash, size, r);
+            p
+        }
+    })
 }
 
 /// Scarica per intero un blob piccolo (indice di una collezione), se non c'è già.
@@ -684,25 +695,30 @@ async fn prepare_collection(store: &Store, conn: &Connection, root: Hash) -> Res
     let collection = Collection::load(root, store)
         .await
         .map_err(|e| anyhow!(crate::tr!("cli.content.cartella_non_valida", e)))?;
-    let mut pieces = Pieces::empty();
     let mut sizes = JoinSet::new();
-    let mut order = Vec::new();
+    // Nell'ordine dell'indice e senza doppioni: la divisione in pezzi è la stessa per tutti.
+    let mut order: Vec<Hash> = Vec::new();
+    let mut seen = HashSet::new();
     for (_, hash) in collection.iter() {
         let hash = *hash;
+        if !seen.insert(hash) {
+            continue;
+        }
         order.push(hash);
         let (store, conn) = (store.clone(), conn.clone());
         sizes.spawn(async move {
-            let local = store.remote().local(hash).await.ok();
-            if local.as_ref().is_some_and(|l| l.is_complete()) {
-                return (hash, Ok(None));
+            if let Ok(iroh_blobs::api::blobs::BlobStatus::Complete { size }) =
+                store.blobs().status(hash).await
+            {
+                return (hash, Ok(size));
             }
             let size = iroh_blobs::get::request::get_verified_size(&conn, &hash)
                 .await
-                .map(|(s, _)| Some(s));
+                .map(|(s, _)| s);
             (hash, size.map_err(|e| anyhow!("{e}")))
         });
     }
-    let mut found: HashMap<Hash, Option<u64>> = HashMap::new();
+    let mut found: HashMap<Hash, u64> = HashMap::new();
     while let Some(r) = sizes.join_next().await {
         let (hash, size) = r?;
         found.insert(
@@ -710,24 +726,8 @@ async fn prepare_collection(store: &Store, conn: &Connection, root: Hash) -> Res
             size.with_context(|| crate::tr!("cli.session.dimensione_di", hash.fmt_short()))?,
         );
     }
-    for hash in order {
-        match found.get(&hash).copied().flatten() {
-            // File già presente per intero: un pezzo già fatto.
-            None => {
-                pieces.total += 1;
-                pieces.done += 1;
-                pieces.resumed += 1;
-                if let Ok(iroh_blobs::api::blobs::BlobStatus::Complete { size }) =
-                    store.blobs().status(hash).await
-                {
-                    pieces.bytes_total += size;
-                    pieces.bytes_have += size;
-                }
-            }
-            Some(size) => pieces.add_blob(store, hash, size).await,
-        }
-    }
-    Ok(pieces)
+    let layout: Vec<(Hash, u64)> = order.iter().map(|h| (*h, found[h])).collect();
+    Ok(Pieces::from_layout(store, &layout).await)
 }
 
 // ---------------------------------------------------------------------------
@@ -744,13 +744,30 @@ pub struct Progress {
     /// Byte già presenti alla partenza, e in tutto.
     pub bytes_have: AtomicU64,
     pub bytes_total: AtomicU64,
+    /// Fonti collegate, e quante di queste hanno solo una parte dei pezzi.
     pub active_sources: AtomicUsize,
+    pub partial_sources: AtomicUsize,
+    /// I pezzi, per offrirli a chi scarica la stessa cosa. Restano anche a download fermo.
+    pieces: Mutex<Option<Arc<Mutex<Pieces>>>>,
+    /// Le nostre richieste di questo download.
+    ours: Mutex<HashSet<SessionId>>,
 }
 
 impl Progress {
+    /// Quali pezzi abbiamo adesso (`None`: niente da offrire).
+    pub fn map(&self) -> Option<PieceMap> {
+        let pieces = self.pieces.lock().unwrap().clone()?;
+        let map = pieces.lock().unwrap().map();
+        map
+    }
+
+    fn is_ours(&self, s: &SessionId) -> bool {
+        self.ours.lock().unwrap().contains(s)
+    }
+
     /// La coda dei pezzi è pronta: si conosce la dimensione vera.
     fn start(&self, p: &Pieces) {
-        self.pieces_total.store(p.total, Ordering::Relaxed);
+        self.pieces_total.store(p.total(), Ordering::Relaxed);
         self.pieces_done.store(p.done, Ordering::Relaxed);
         self.bytes.store(0, Ordering::Relaxed);
         self.bytes_have.store(p.bytes_have, Ordering::Relaxed);
@@ -792,6 +809,10 @@ pub struct FetchOptions {
     pub direct: Vec<Vec<u8>>,
     /// Niente tabella del gruppo: se nessuna delle fonti dirette accetta si rinuncia subito.
     pub direct_only: bool,
+    /// Prende pezzi anche da chi sta scaricando la stessa cosa.
+    pub partial: bool,
+    /// Dove ricordare le dimensioni vere dei file (vedi [`Pieces::save_layout`]).
+    pub layout: Option<PathBuf>,
 }
 
 /// Attesa di una risposta dalle fonti contattate direttamente, prima di usare la tabella.
@@ -819,6 +840,8 @@ pub struct SourceReport {
     pub error: Option<String>,
     /// L'ultimo errore è del relay stesso (non raggiungibile).
     pub relay_down: bool,
+    /// Aveva solo una parte dei pezzi.
+    pub partial: bool,
 }
 
 pub struct FetchReport {
@@ -840,6 +863,8 @@ struct Pending {
     relays: Vec<String>,
     /// Offerta di un fornitore con i posti pieni: può arrivare la rivelazione anche dopo minuti.
     queued: bool,
+    /// Offerta parziale: i pezzi che dice di avere.
+    have: Option<SharedMap>,
 }
 
 pub async fn fetch(
@@ -864,12 +889,40 @@ pub async fn fetch(
     let refused: Arc<std::sync::OnceLock<String>> = Default::default();
     let queue: Arc<tokio::sync::OnceCell<Arc<Mutex<Pieces>>>> =
         Arc::new(tokio::sync::OnceCell::new());
+    // Ripresa: le dimensioni vere sono già state controllate, non serve nessuno per cominciare.
+    if let (None, Some(path)) = (&opts.ranges, &opts.layout) {
+        // Le stesse di quando si è interrotto: un file, o i file dell'indice già arrivato.
+        let layout = load_layout(path).ok();
+        let fits = match (&layout, kind) {
+            (Some(l), ContentKind::File) => l.len() == 1 && l[0].0 == hash,
+            (Some(l), ContentKind::Folder) => {
+                l.iter().all(|(h, _)| *h != hash)
+                    && store
+                        .remote()
+                        .local(hash)
+                        .await
+                        .is_ok_and(|l| l.is_complete())
+            }
+            (None, _) => false,
+        };
+        if let Some(layout) = layout.filter(|_| fits) {
+            let p = Pieces::from_layout(store, &layout).await;
+            if let Some(admit) = &opts.admit {
+                admit(p.bytes_total - p.bytes_have)?;
+            }
+            progress.start(&p);
+            let p = Arc::new(Mutex::new(p));
+            *progress.pieces.lock().unwrap() = Some(p.clone());
+            let _ = queue.set(p);
+        }
+    }
     let mut first_negotiation = None;
     let mut transfer_start: Option<Instant> = None;
     let mut sources: Vec<SourceReport> = Vec::new();
 
     for round in 1..=opts.max_rounds {
         let session: SessionId = random16();
+        progress.ours.lock().unwrap().insert(session);
         let mut listener = control.listen().await?;
         let req = Request {
             version: VERSION,
@@ -921,8 +974,18 @@ pub async fn fetch(
         let mut pending: HashMap<OfferId, Pending> = HashMap::new();
         // Per ogni fornitore attivo: dove segnalare il cambio di relay annunciato da B.
         let mut switchers: HashMap<OfferId, tokio::sync::watch::Sender<usize>> = HashMap::new();
+        // Mappe delle fonti parziali accettate in questo giro.
+        let mut maps: HashMap<OfferId, SharedMap> = HashMap::new();
         let mut workers: JoinSet<SourceReport> = JoinSet::new();
         let mut idle_since = Instant::now();
+        // Richieste rivolte a chi sta scaricando la stessa cosa.
+        let extra: Arc<Mutex<Option<u16>>> = Arc::default();
+        let mut ask_partial = Instant::now()
+            + if slot.is_some() {
+                PARTIAL_ASK_EVERY
+            } else {
+                Duration::ZERO
+            };
 
         loop {
             if queue.get().is_some_and(|p| p.lock().unwrap().complete()) {
@@ -940,6 +1003,39 @@ pub async fn fetch(
             // Le offerte in coda non occupano il posto di chi può servire subito.
             let waiting = pending.values().filter(|p| p.queued).count();
             let active = workers.len() + pending.len() - waiting;
+            let partial = progress.partial_sources.load(Ordering::Relaxed);
+            let complete_sources = workers.len().saturating_sub(partial);
+            if opts.partial
+                && ask_partial <= Instant::now()
+                && workers.len() < opts.max_sources
+                && queue
+                    .get()
+                    .is_some_and(|q| q.lock().unwrap().missing() >= PARTIAL_MIN_MISSING)
+            {
+                ask_partial = Instant::now() + PARTIAL_ASK_EVERY;
+                let req = Request {
+                    // Senza fonti complete si torna a cercare anche quelle.
+                    version: if complete_sources > 0 {
+                        PARTIAL_VERSION
+                    } else {
+                        VERSION
+                    },
+                    session,
+                    route: listener.route.clone(),
+                    created: now(),
+                };
+                let sealed = seal(&keys.seal_key, &encode(&req), random24());
+                let (control, extra) = (control.clone(), extra.clone());
+                tokio::spawn(async move {
+                    let old = extra.lock().unwrap().take();
+                    if let Some(old) = old {
+                        control.clear_request(&file_hash, old).await.ok();
+                    }
+                    if let Ok(new) = control.publish_request(&file_hash, sealed).await {
+                        *extra.lock().unwrap() = new;
+                    }
+                });
+            }
             let wait = round_timeout.saturating_sub(idle_since.elapsed());
             if active == 0 && waiting == 0 && wait.is_zero() {
                 break; // nessun fornitore da troppo: si ripubblica
@@ -957,9 +1053,9 @@ pub async fn fetch(
                                 Reply::Error(crate::tr!("cli.session.offer_too_big", size))
                             } else if !acceptable(&theirs, &common) || common.len() * 2 < mine.len() {
                                 Reply::Error(crate::tr!("cli.session.troppo_pochi_relay_in_comune", common.len(), mine.len(), theirs.len()))
-                            } else if workers.len() >= opts.max_sources
+                            } else if complete_sources >= opts.max_sources
                                 || active >= opts.max_sources + SPARE_OFFERS
-                                || (queued && (!workers.is_empty() || waiting >= MAX_QUEUED_OFFERS))
+                                || (queued && (complete_sources > 0 || waiting >= MAX_QUEUED_OFFERS))
                             {
                                 // Un fornitore in coda serve solo se non stiamo già scaricando.
                                 Reply::Busy
@@ -982,14 +1078,56 @@ pub async fn fetch(
                                     };
                                     println!("{}", crate::tr!("cli.session.fornitore_con_la_coda_piena", hex(&offer[..3]), why));
                                 }
-                                pending.insert(offer, Pending { since: Instant::now(), commit_b, reveal_a, secret, relays: common.clone(), queued });
+                                pending.insert(offer, Pending { since: Instant::now(), commit_b, reveal_a, secret, relays: common.clone(), queued, have: None });
                                 Reply::Accept { commit_a, endpoint_a, relays: common, token }
+                            }
+                        }
+                        Some(Call::OfferPartial { session: s, offer, commit_b, relays: theirs, total, map }) if s == session && opts.partial => {
+                            let mine = relays.current();
+                            let common = intersect(&mine, &theirs);
+                            let map = PieceMap::from_wire(total as usize, map);
+                            // Senza coda si può cominciare solo da un file, e solo da chi ha
+                            // l'ultimo pezzo: è quello che prova la dimensione vera.
+                            let useful = map.as_ref().is_some_and(|m| match queue.get() {
+                                Some(q) => q.lock().unwrap().wants(m),
+                                None => kind == ContentKind::File && m.has(m.total() - 1),
+                            });
+                            let waiting_partial = pending.values().filter(|p| p.have.is_some()).count();
+                            // Finché c'è una fonte completa, metà dei posti al massimo.
+                            let room = if complete_sources > 0 { (opts.max_sources / 2).max(1) } else { opts.max_sources };
+                            match map {
+                                Some(map) if useful
+                                    && partial + waiting_partial < room
+                                    && acceptable(&theirs, &common)
+                                    && common.len() * 2 >= mine.len() =>
+                                {
+                                    let reveal_a = random32();
+                                    let secret = new_secret();
+                                    let endpoint_a = *secret.public().as_bytes();
+                                    let commit_a = commit(&reveal_a, Role::Requester, &pair_context(&session, &offer));
+                                    let have: SharedMap = Arc::new(Mutex::new(map));
+                                    pending.insert(offer, Pending { since: Instant::now(), commit_b, reveal_a, secret, relays: common.clone(), queued: false, have: Some(have) });
+                                    Reply::Accept { commit_a, endpoint_a, relays: common, token: None }
+                                }
+                                _ => Reply::Busy,
+                            }
+                        }
+                        Some(Call::Have { session: s, offer, map }) if s == session => {
+                            match maps.get(&offer) {
+                                Some(m) => {
+                                    let mut m = m.lock().unwrap();
+                                    if let Some(new) = PieceMap::from_wire(m.total(), map) {
+                                        *m = new;
+                                    }
+                                    Reply::Switched
+                                }
+                                None => Reply::Busy,
                             }
                         }
                         Some(Call::Reveal { session: s, offer, reveal_b, endpoint_b }) if s == session => {
                             match pending.remove(&offer) {
                                 None => Reply::Error("offerta sconosciuta".into()),
-                                Some(_) if workers.len() >= opts.max_sources => Reply::Busy,
+                                Some(p) if p.have.is_none() && complete_sources >= opts.max_sources => Reply::Busy,
                                 Some(p) => {
                                     let ctx = pair_context(&session, &offer);
                                     if commit(&reveal_b, Role::Provider, &ctx) != p.commit_b {
@@ -1004,8 +1142,15 @@ pub async fn fetch(
                                         transfer_start.get_or_insert_with(Instant::now);
                                         println!("{}", crate::tr!("cli.session.fornitore_su_s", hex(&offer[..3]), order[0], format!("{:.1}", t0.elapsed().as_secs_f64())));
                                         let nodes = order.iter().map(|r| (r.clone(), relays.node_of(r.as_str()))).collect();
-                                        let pieces = Source { nodes, queue: queue.clone(), root: hash, kind, pad_scale: opts.hide_sizes, max_size: opts.max_size.unwrap_or(MAX_OFFER_SIZE), expected_size: opts.expected_size, ranges: opts.ranges.clone(), admit: opts.admit.clone(), refused: refused.clone() };
+                                        let pieces = Source { nodes, queue: queue.clone(), root: hash, kind, pad_scale: opts.hide_sizes, max_size: opts.max_size.unwrap_or(MAX_OFFER_SIZE), expected_size: opts.expected_size, ranges: opts.ranges.clone(), admit: opts.admit.clone(), refused: refused.clone(), have: p.have.clone(), layout: opts.layout.clone() };
                                         progress.active_sources.fetch_add(1, Ordering::Relaxed);
+                                        if let Some(m) = p.have {
+                                            progress.partial_sources.fetch_add(1, Ordering::Relaxed);
+                                            if let Some(q) = queue.get() {
+                                                q.lock().unwrap().add_peer(&m);
+                                            }
+                                            maps.insert(offer, m);
+                                        }
                                         let (tx, rx) = tokio::sync::watch::channel(0usize);
                                         switchers.insert(offer, tx);
                                         workers.spawn(source_worker(store.clone(), order, endpoint_b, p.secret, pieces, progress.clone(), rx));
@@ -1030,6 +1175,9 @@ pub async fn fetch(
                 Some(res) = workers.join_next(), if !workers.is_empty() => {
                     progress.active_sources.fetch_sub(1, Ordering::Relaxed);
                     if let Ok(r) = res {
+                        if r.partial {
+                            progress.partial_sources.fetch_sub(1, Ordering::Relaxed);
+                        }
                         if let Some(e) = &r.error {
                             println!("{}", crate::tr!("cli.session.fornitore_su_perso", r.relay, e));
                         }
@@ -1052,6 +1200,10 @@ pub async fn fetch(
         if let Some(slot) = slot {
             control.clear_request(&file_hash, slot).await.ok();
         }
+        let old = extra.lock().unwrap().take();
+        if let Some(old) = old {
+            control.clear_request(&file_hash, old).await.ok();
+        }
 
         // File completo: le connessioni rimaste (es. a metà di un cambio di relay) non
         // servono più. Altrimenti, fine giro: chi lavora ancora finisce i suoi pezzi.
@@ -1073,6 +1225,9 @@ pub async fn fetch(
             let Some(res) = next else { break };
             progress.active_sources.fetch_sub(1, Ordering::Relaxed);
             if let Ok(r) = res {
+                if r.partial {
+                    progress.partial_sources.fetch_sub(1, Ordering::Relaxed);
+                }
                 note_relay(relays, &r);
                 sources.push(r);
             }
@@ -1088,7 +1243,7 @@ pub async fn fetch(
         .ok_or_else(|| anyhow::Error::new(NoProvider))?;
     let (done, total, resumed) = {
         let p = pieces.lock().unwrap();
-        (p.done, p.total, p.resumed)
+        (p.done, p.total(), p.resumed)
     };
     if done < total {
         bail!(
@@ -1147,6 +1302,9 @@ struct Source {
     admit: Option<Admit>,
     /// Motivo per cui `admit` ha fermato il download.
     refused: Arc<std::sync::OnceLock<String>>,
+    /// Fonte parziale: i pezzi che ha adesso.
+    have: Option<SharedMap>,
+    layout: Option<PathBuf>,
 }
 
 impl Source {
@@ -1291,6 +1449,7 @@ async fn source_worker(
         bytes: bytes.load(Ordering::Relaxed),
         error,
         relay_down,
+        partial: source.have.is_some(),
     }
 }
 
@@ -1342,12 +1501,15 @@ async fn attempt_source(
                 .queue
                 .get_or_init(|| async {
                     progress.start(&p);
+                    if let Some(path) = &source.layout {
+                        let _ = p.save_layout(path);
+                    }
                     if source.kind == ContentKind::Folder {
                         println!(
                             "{}",
                             crate::tr!(
                                 "cli.session.cartella_pezzi_gia_presenti_in",
-                                p.total,
+                                p.total(),
                                 p.resumed
                             )
                         );
@@ -1357,21 +1519,52 @@ async fn attempt_source(
                             crate::tr!(
                                 "cli.session.ripresa_pezzi_gia_presenti_in",
                                 p.resumed,
-                                p.total
+                                p.total()
                             )
                         );
                     }
-                    Arc::new(Mutex::new(p))
+                    let p = Arc::new(Mutex::new(p));
+                    if source.ranges.is_none() {
+                        *progress.pieces.lock().unwrap() = Some(p.clone());
+                    }
+                    p
                 })
                 .await
                 .clone()
         }
     };
+    if let Some(m) = &source.have {
+        let mut p = pieces.lock().unwrap();
+        // Accettata prima di conoscere la dimensione vera: la sua mappa non è di questo file.
+        if m.lock().unwrap().total() != p.total() {
+            bail!("{}", crate::tr!("cli.session.offer_too_big", 0));
+        }
+        p.add_peer(m);
+    }
+    let mut misses = 0usize;
+    let mut idle_since = Instant::now();
     let mut conn_bytes = 0u64;
     loop {
         let next = {
             let mut p = pieces.lock().unwrap();
-            p.take().map(|i| (i, p.request(i)))
+            let next = p.take(source.have.as_ref()).map(|i| (i, p.request(i)));
+            if next.is_none()
+                && source.have.is_some()
+                && !p.complete()
+                && idle_since.elapsed() < PARTIAL_IDLE
+            {
+                None
+            } else {
+                Some(next)
+            }
+        };
+        let Some(next) = next else {
+            // Fonte parziale senza niente che ci serva: tra poco potrebbe averlo.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if conn.close_reason().is_some() {
+                break;
+            }
+            continue;
         };
         let Some((piece, request)) = next else { break };
         let mut guard = PieceGuard {
@@ -1382,6 +1575,7 @@ async fn attempt_source(
         match tokio::time::timeout(PIECE_STALL, get).await {
             Ok(Ok(stats)) => {
                 guard.piece = None;
+                idle_since = Instant::now();
                 // Limite di download del nodo: si paga il pezzo ricevuto prima di chiedere il
                 // prossimo (pezzi da 4 MiB: la media regge, la raffica resta di un pezzo).
                 crate::data::DOWNLOAD_LIMIT
@@ -1394,10 +1588,21 @@ async fn attempt_source(
                     p.finish(piece);
                     progress
                         .bytes
-                        .fetch_add(p.specs[piece].bytes, Ordering::Relaxed);
+                        .fetch_add(p.bytes_of(piece), Ordering::Relaxed);
                     p.done
                 };
                 progress.pieces_done.store(done, Ordering::Relaxed);
+            }
+            // Una mappa può essere vecchia o falsa: quel pezzo non lo si chiede più a lei.
+            Ok(Err(_))
+                if source.have.is_some()
+                    && misses + 1 < PARTIAL_MISSES
+                    && conn.close_reason().is_none() =>
+            {
+                misses += 1;
+                if let Some(m) = &source.have {
+                    m.lock().unwrap().set(piece, false);
+                }
             }
             Ok(Err(e)) => {
                 conn.close(SWITCH_CODE.into(), b"cambio relay");

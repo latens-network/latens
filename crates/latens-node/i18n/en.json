@@ -574,5 +574,17 @@
  "gui.cfg.auto_update": "Install new versions automatically",
  "gui.cfg.auto_update_hint": "(only after checking that they come from the public code; otherwise Latens just tells you)",
  "gui.cfg.beta_updates": "Receive test versions too",
- "gui.cfg.beta_updates_hint": "(they may have defects, and other nodes can see that you use them)"
+ "gui.cfg.beta_updates_hint": "(they may have defects, and other nodes can see that you use them)",
+ "gui.cfg.share_downloads": "Share what I download",
+ "gui.cfg.share_downloads_hint": "(while you download a file, others can take from you the pieces you already have)",
+ "gui.dl.sources_partial": "{0} complete + {1} partial",
+ "gui.news.title": "New in version {0}",
+ "gui.news.accept": "Accept all",
+ "gui.news.settings": "Go to Settings",
+ "gui.news.wait": "Until you choose, Latens keeps working as before.",
+ "gui.news.tag": "New",
+ "gui.news.0.5.0.1": "**Downloaders also provide.** While you download a file, others can take from you the pieces you already have, and you can take theirs. If the source goes offline, those downloading can still finish, as long as together you have every piece.",
+ "gui.news.0.5.0.2": "The file does not enter the catalogue, and private files are left out. When the download is finished, you stop offering it.",
+ "gui.news.0.5.0.3": "Someone who has only part of the file can now offer it to you: it becomes easier for whoever runs a relay to find out who is downloading it.",
+ "gui.news.0.5.0.4": "It applies to downloads you start after accepting. You can turn it off at any time in Settings."
 }

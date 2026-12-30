@@ -60,6 +60,7 @@ async fn scene_with(slots: usize, lie: Option<u64>) -> Scene {
         slots: UploadSlots::new(slots),
         table: true,
         inbox: false,
+        partial: None,
     });
     tokio::spawn(p.serve());
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -87,6 +88,8 @@ fn opts(size: u64) -> FetchOptions {
         ranges: None,
         direct: Vec::new(),
         direct_only: false,
+        partial: false,
+        layout: None,
     }
 }
 
@@ -139,6 +142,7 @@ async fn no_show(s: &Scene, wait: Duration) -> Vec<Call> {
                 token: None,
             },
             Call::Reveal { .. } => Reply::Revealed { reveal_a },
+            Call::OfferPartial { .. } | Call::Have { .. } => Reply::Busy,
             Call::Switch { .. } => {
                 after.push(call);
                 Reply::Switched

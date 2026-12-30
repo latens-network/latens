@@ -574,5 +574,17 @@
  "gui.cfg.auto_update": "Instalar automaticamente as versões novas",
  "gui.cfg.auto_update_hint": "(só depois de verificar que vêm do código público; caso contrário, o Latens apenas avisa)",
  "gui.cfg.beta_updates": "Receber também as versões de teste",
- "gui.cfg.beta_updates_hint": "(podem ter defeitos, e os outros nós veem que as usa)"
+ "gui.cfg.beta_updates_hint": "(podem ter defeitos, e os outros nós veem que as usa)",
+ "gui.cfg.share_downloads": "Partilhar o que descarrego",
+ "gui.cfg.share_downloads_hint": "(enquanto descarrega um ficheiro, os outros podem obter de si as partes que já tem)",
+ "gui.dl.sources_partial": "{0} completas + {1} parciais",
+ "gui.news.title": "Novidades da versão {0}",
+ "gui.news.accept": "Aceitar tudo",
+ "gui.news.settings": "Ir para as Definições",
+ "gui.news.wait": "Enquanto não escolher, o Latens continua a funcionar como antes.",
+ "gui.news.tag": "Novo",
+ "gui.news.0.5.0.1": "**Quem descarrega também fornece.** Enquanto descarrega um ficheiro, os outros podem obter de si as partes que já tem, e o contrário também. Se a fonte se desligar, quem está a descarregar pode terminar na mesma, desde que em conjunto tenham todas as partes.",
+ "gui.news.0.5.0.2": "O ficheiro não entra no catálogo e os ficheiros privados ficam de fora. Quando a transferência termina, deixa de o oferecer.",
+ "gui.news.0.5.0.3": "Agora também lho pode oferecer quem só tem uma parte do ficheiro: torna-se mais fácil, para quem gere um relay, descobrir quem o descarrega.",
+ "gui.news.0.5.0.4": "Aplica-se às transferências que iniciar depois de aceitar. Pode desativar quando quiser nas Definições."
 }

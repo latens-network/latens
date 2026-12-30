@@ -574,5 +574,17 @@
  "gui.cfg.auto_update": "Nieuwe versies automatisch installeren",
  "gui.cfg.auto_update_hint": "(pas na controle dat ze uit de openbare code komen; anders meldt Latens het alleen)",
  "gui.cfg.beta_updates": "Ook testversies ontvangen",
- "gui.cfg.beta_updates_hint": "(ze kunnen fouten bevatten, en andere knooppunten zien dat je ze gebruikt)"
+ "gui.cfg.beta_updates_hint": "(ze kunnen fouten bevatten, en andere knooppunten zien dat je ze gebruikt)",
+ "gui.cfg.share_downloads": "Delen wat ik download",
+ "gui.cfg.share_downloads_hint": "(terwijl je een bestand downloadt, kunnen anderen de delen die je al hebt bij jou ophalen)",
+ "gui.dl.sources_partial": "{0} volledig + {1} gedeeltelijk",
+ "gui.news.title": "Nieuw in versie {0}",
+ "gui.news.accept": "Alles accepteren",
+ "gui.news.settings": "Naar Instellingen",
+ "gui.news.wait": "Zolang je niet kiest, blijft Latens werken zoals voorheen.",
+ "gui.news.tag": "Nieuw",
+ "gui.news.0.5.0.1": "**Wie downloadt, levert ook.** Terwijl je een bestand downloadt, kunnen anderen de delen die je al hebt bij jou ophalen, en jij die van hen. Valt de bron weg, dan kunnen de downloaders toch klaar komen, zolang ze samen alle delen hebben.",
+ "gui.news.0.5.0.2": "Het bestand komt niet in de catalogus en privébestanden doen niet mee. Als de download klaar is, bied je het niet meer aan.",
+ "gui.news.0.5.0.3": "Ook wie maar een deel van het bestand heeft, kan het je nu aanbieden: wie een relay beheert, kan makkelijker achterhalen wie het downloadt.",
+ "gui.news.0.5.0.4": "Het geldt voor downloads die je na het accepteren start. Je kunt het altijd uitzetten in Instellingen."
 }

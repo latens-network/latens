@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   ingressi:
+    if: contains(github.ref, 'ingressi')
     runs-on: ubuntu-24.04
     env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     timeout-minutes: 120
@@ -35,3 +36,28 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "log${{ matrix.vecchia }}", path: /tmp/log.tgz }
+
+  parziali:
+    if: contains(github.ref, 'parziali')
+    runs-on: ubuntu-24.04
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y capnproto protobuf-compiler iproute2 iptables curl
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - name: Compila
+        run: |
+          cargo build -p latens-node --bin latens --features diagnostica && cp target/debug/latens /tmp/latens-banco
+          git fetch -q --depth 1 origin tag v0.4.0 && git worktree add -q /tmp/vecchia v0.4.0
+          cd /tmp/vecchia && cargo build -p latens-node --bin latens --features diagnostica --target-dir /tmp/tv
+      - name: Scambio di pezzi tra chi scarica
+        run: |
+          cd sim/testbed
+          sudo BIN_OLD=/tmp/tv/debug/latens PYTHONUNBUFFERED=1 python3 parziali.py /tmp/latens-banco /tmp/parziali
+      - if: always()
+        run: sudo tar czf /tmp/log.tgz $(sudo find /tmp/parziali -name 'nodo.log')
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: log-parziali, path: /tmp/log.tgz }

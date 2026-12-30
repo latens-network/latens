@@ -57,6 +57,10 @@ The interface opens in your browser. Files, addresses and figures in these pictu
   two halves can travel on different channels.
 - **Fast compared with onion routing.** Data crosses one relay, not three or more, and a download can use
   several sources at once.
+- **Downloaders help each other.** If you accept it, while you download a file others can take from you the
+  pieces you already have, and you can take theirs. A download can finish even after the original source has
+  gone, as long as those downloading hold every piece between them. The file does not enter the catalogue, and
+  you stop offering it when it is complete. Everyone who takes part needs version 0.5.0 or later.
 - **Relays are rewarded.** A node that stays reachable as a relay earns anonymous tokens, which let its
   downloads go first when a source has a queue. Whoever receives a token cannot tell which node earned it.
   Tokens are used once the network has at least 20 relays; those who have none still get their turn.
@@ -70,6 +74,10 @@ The interface opens in your browser. Files, addresses and figures in these pictu
   parties. Anyone who managed to control a sufficient number of relays could, by trying repeatedly, make a
   transfer fall on one of their own, and so learn the file and the IP address of whoever is providing it
   (or, by offering a file, of whoever asks for it).
+- **Exchanging pieces makes that easier.** To be offered as a source, somebody no longer needs the whole
+  file: a part of it, or just the claim to have it, is enough. While you exchange pieces you also answer
+  requests, so there are more occasions in which a hostile relay may be drawn. You can turn this off in
+  *Settings*; until you choose, it is off.
 - **As of 25 December 2026 the network is very small.** With few relays, a single operator can easily hold a
   large share of them, so today the random draw protects little. It gets stronger with every relay run by
   somebody new.

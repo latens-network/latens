@@ -50,6 +50,7 @@ async fn caso(table: bool) {
         slots: UploadSlots::new(4),
         table,
         inbox: true,
+        partial: None,
     });
     let serve = tokio::spawn(p.serve());
     // Il fornitore si mette in ascolto dopo aver preparato l'elenco di ciò che serve.
@@ -93,6 +94,8 @@ async fn caso(table: bool) {
         ranges: None,
         direct: vec![route],
         direct_only: false,
+        partial: false,
+        layout: None,
     };
     let book = RelayBook::new(vec![url]);
     let rep = fetch(&control, &mem, &book, hash, ContentKind::File, &opts, None)
@@ -120,6 +123,8 @@ async fn caso(table: bool) {
             ranges: None,
             direct,
             direct_only: true,
+            partial: false,
+            layout: None,
         };
         let r = fetch(&control, &mem, &book, absent, ContentKind::File, &o, None).await;
         assert!(r.is_err());

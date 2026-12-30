@@ -3,6 +3,7 @@
 
 pub mod feed_sync;
 pub mod lists_sync;
+pub mod partials;
 pub mod review;
 pub mod sampling;
 pub mod updates;
@@ -223,6 +224,8 @@ pub struct Download {
     pub error: Option<String>,
     pub path: Option<PathBuf>,
     pub added: u64,
+    /// Cominciato dopo aver accettato di fornire quello che si scarica.
+    share: bool,
     /// Tentativi andati a vuoto di fila, e quando parte il prossimo (secondi Unix).
     waits: u32,
     retry_at: Option<u64>,
@@ -272,6 +275,8 @@ pub struct DownloadView {
     #[serde(skip)]
     session_bytes: u64,
     pub sources: usize,
+    /// Di queste, quelle che stanno ancora scaricando.
+    pub partial_sources: usize,
     pub error: Option<String>,
     pub path: Option<String>,
     pub reported: bool,
@@ -299,6 +304,8 @@ struct SavedDownload {
     publishers: Vec<String>,
     #[serde(default)]
     wanted_sha: Option<String>,
+    #[serde(default)]
+    share: bool,
 }
 
 /// Un contenuto servito: il compito principale (annunci) e quello che risponde alle richieste.
@@ -582,6 +589,7 @@ impl App {
         tokio::spawn(app.clone().reachability_loop());
         tokio::spawn(app.clone().sampling_loop());
         tokio::spawn(app.clone().update_loop());
+        tokio::spawn(app.clone().partials_loop());
         Ok(app)
     }
 
@@ -1680,6 +1688,7 @@ impl App {
                 slots: me.slots.clone(),
                 table,
                 inbox: inbox || !table,
+                partial: None,
             });
             let serve = tokio::spawn(provider.serve());
             *slot.lock().unwrap() = Some(serve.abort_handle());
@@ -1715,6 +1724,18 @@ impl App {
         kind: DlKind,
         wanted_sha: Option<Bytes32>,
     ) {
+        let share = self.config.lock().unwrap().share_downloads == Some(true);
+        self.enqueue_with(hash, name, kind, wanted_sha, share)
+    }
+
+    fn enqueue_with(
+        self: &Arc<Self>,
+        hash: Hash,
+        name: String,
+        kind: DlKind,
+        wanted_sha: Option<Bytes32>,
+        share: bool,
+    ) {
         {
             let mut dl = self.downloads.lock().unwrap();
             if dl
@@ -1734,6 +1755,7 @@ impl App {
                 error: None,
                 path: None,
                 added: now(),
+                share,
                 waits: 0,
                 retry_at: None,
                 task: None,
@@ -1769,13 +1791,13 @@ impl App {
     /// Riprova subito un download in errore o in attesa di fonti, con lo stesso tipo (e
     /// chiave, se privato).
     pub fn retry_download(self: &Arc<Self>, hash: Hash) -> Result<()> {
-        let (name, kind, wanted) = {
+        let (name, kind, wanted, share) = {
             let dl = self.downloads.lock().unwrap();
             let d = dl
                 .iter()
                 .find(|d| d.hash == hash)
                 .with_context(|| crate::tr!("cli.app.download_non_trovato"))?;
-            (d.name.clone(), d.kind.clone(), d.wanted_sha)
+            (d.name.clone(), d.kind.clone(), d.wanted_sha, d.share)
         };
         // Un tentativo programmato (stato "fonti") va annullato, o partirebbe due volte.
         self.downloads.lock().unwrap().retain(|d| {
@@ -1788,7 +1810,7 @@ impl App {
                 true
             }
         });
-        self.enqueue_checked(hash, name, kind, wanted);
+        self.enqueue_with(hash, name, kind, wanted, share);
         Ok(())
     }
 
@@ -1806,6 +1828,7 @@ impl App {
         if let Some(t) = removed.task {
             t.abort();
         }
+        let _ = std::fs::remove_file(self.layout_path(hash));
         self.save_downloads();
         Ok(())
     }
@@ -1983,9 +2006,14 @@ impl App {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         };
-        let (max_sources, folder, hide_sizes) = {
+        let (max_sources, folder, hide_sizes, news) = {
             let c = self.config.lock().unwrap();
-            (c.max_sources, c.download_folder.clone(), c.hide_sizes)
+            (
+                c.max_sources,
+                c.download_folder.clone(),
+                c.hide_sizes,
+                c.share_downloads.is_some(),
+            )
         };
         // Filtri attivi (liste degli enti, release protette): niente download.
         if !matches!(kind, DlKind::Private(_)) {
@@ -2007,6 +2035,9 @@ impl App {
         let opts = FetchOptions {
             direct,
             direct_only: false,
+            // Prima della scelta tutto resta com'era.
+            partial: news && !matches!(kind, DlKind::Private(_)),
+            layout: news.then(|| self.layout_path(hash)),
             max_sources,
             max_rounds: 5,
             max_size: None,
@@ -2135,6 +2166,7 @@ impl App {
         }
         match result {
             Ok(out) => {
+                let _ = std::fs::remove_file(self.layout_path(hash));
                 if let Some(d) = self
                     .downloads
                     .lock()
@@ -2258,6 +2290,7 @@ impl App {
             admit: opts.admit.clone(),
             ranges: None,
             max_rounds: 1,
+            layout: None,
             ..*opts
         };
         let p = self.progress_of(hash);
@@ -2398,6 +2431,7 @@ impl App {
                 bytes_total: d.progress.bytes_total.load(Ordering::Relaxed),
                 session_bytes: d.progress.bytes.load(Ordering::Relaxed),
                 sources: d.progress.active_sources.load(Ordering::Relaxed),
+                partial_sources: d.progress.partial_sources.load(Ordering::Relaxed),
                 error: d.error.clone(),
                 path: d.path.as_ref().map(|p| p.display().to_string()),
                 reported: self.reputation.is_reported(d.hash.as_bytes()),
@@ -2464,6 +2498,7 @@ impl App {
                 path: d.path.clone(),
                 publishers: self.publishers_of(d.hash).iter().map(|p| hex(p)).collect(),
                 wanted_sha: d.wanted_sha.map(|s| hex(&s)),
+                share: d.share,
             })
             .collect();
         if let Ok(json) = serde_json::to_vec_pretty(&saved) {
@@ -2498,13 +2533,14 @@ impl App {
                     error: None,
                     path: s.path,
                     added: 0,
+                    share: s.share,
                     waits: 0,
                     retry_at: None,
                     task: None,
                 });
             } else {
                 let wanted = s.wanted_sha.as_deref().and_then(unhex32);
-                self.enqueue_checked(hash, s.name, s.kind, wanted);
+                self.enqueue_with(hash, s.name, s.kind, wanted, s.share);
             }
         }
     }

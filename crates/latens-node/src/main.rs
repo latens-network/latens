@@ -238,6 +238,7 @@ async fn announce_in_feed(
         slots: UploadSlots::new(4),
         table: true,
         inbox: true,
+        partial: None,
     });
     tokio::spawn(provider.serve());
     let fh = Arc::new(FeedHead {
@@ -927,6 +928,7 @@ async fn main() -> Result<()> {
                 slots: UploadSlots::new(8),
                 table: true,
                 inbox: true,
+                partial: None,
             });
             tokio::select! {
                 r = provider.serve() => r?,
@@ -984,6 +986,7 @@ async fn main() -> Result<()> {
                 slots: UploadSlots::new(8),
                 table: true,
                 inbox: true,
+                partial: None,
             });
             tokio::select! {
                 r = provider.serve() => r?,
@@ -1025,6 +1028,7 @@ async fn main() -> Result<()> {
                 slots: UploadSlots::new(8),
                 table: true,
                 inbox: true,
+                partial: None,
             });
             tokio::select! {
                 r = provider.serve() => r?,
@@ -1042,6 +1046,8 @@ async fn main() -> Result<()> {
             let opts = FetchOptions {
                 direct: Vec::new(),
                 direct_only: false,
+                partial: false,
+                layout: None,
                 max_sources: 4,
                 max_rounds: 5,
                 max_size: None,
@@ -1305,6 +1311,8 @@ async fn main() -> Result<()> {
             let opts = FetchOptions {
                 direct: Vec::new(),
                 direct_only: false,
+                partial: false,
+                layout: None,
                 max_sources,
                 max_rounds: 5,
                 max_size: None,
@@ -1623,6 +1631,7 @@ async fn demo(
             slots: UploadSlots::new(8),
             table: true,
             inbox: true,
+            partial: None,
         });
         tokio::spawn(provider.serve());
     }
@@ -1652,6 +1661,8 @@ async fn demo(
     let opts = FetchOptions {
         direct: Vec::new(),
         direct_only: false,
+        partial: false,
+        layout: None,
         max_sources: 4,
         max_rounds: 3,
         max_size: None,
@@ -1792,6 +1803,7 @@ async fn demo_content(
             slots: UploadSlots::new(8),
             table: true,
             inbox: true,
+            partial: None,
         });
         tokio::spawn(provider.serve());
         tags.push((built.tag, store));
@@ -1818,6 +1830,8 @@ async fn demo_content(
     let opts = FetchOptions {
         direct: Vec::new(),
         direct_only: false,
+        partial: false,
+        layout: None,
         max_sources: 4,
         max_rounds: 3,
         max_size: None,
@@ -1895,6 +1909,7 @@ async fn demo_content(
         slots: UploadSlots::new(8),
         table: true,
         inbox: true,
+        partial: None,
     });
     tokio::spawn(provider.serve());
     let private_hits = catalog::search(&control, "spiaggia").await?;
@@ -1988,6 +2003,7 @@ async fn demo_credits() -> Result<()> {
         slots: slots.clone(),
         table: true,
         inbox: true,
+        partial: None,
     });
     tokio::spawn(provider.serve());
 
@@ -2014,6 +2030,8 @@ async fn demo_credits() -> Result<()> {
             let opts = FetchOptions {
                 direct: Vec::new(),
                 direct_only: false,
+                partial: false,
+                layout: None,
                 max_sources: 1,
                 max_rounds: 3,
                 max_size: None,
