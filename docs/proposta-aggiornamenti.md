@@ -150,7 +150,7 @@ Sui server propongo quindi *Avvisami soltanto* di default, e il timer per chi lo
    verifica da file locali e scade dopo circa 7 giorni, quindi i relay lo riscaricano ogni 2–3
    giorni. Resta da provare un cambio vero delle chiavi di Sigstore.
 2. **Scritta** (30/12/2026, ramo `aggiornamenti`) e provata su GitHub con Windows, macOS,
-   programma copiato a mano e AppImage; restano da riprovare .deb e .rpm. Il manifesto è attestato una
+   programma copiato a mano, AppImage e .deb; resta da riprovare .rpm. Il manifesto è attestato una
    prima volta alla compilazione (`release.yml`, canale di prova) e una seconda, identico, alla
    promozione (`promote.yml`, canale stabile): un nodo sul canale stabile le pretende tutte e due.
    `latens update` controlla, installa nel modo giusto per ogni sistema e fa ripartire il nodo; se

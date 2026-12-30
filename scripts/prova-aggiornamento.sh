@@ -68,7 +68,8 @@ Linux)
   titolo ".rpm"
   docker run --rm --network host -v "$W:/w" -v "$(dirname "$OLD"):/old:ro" -e LATENS_URL_AGGIORNAMENTI -e LATENS_REF_DI_PROVA -e LATENS_FINGE_VERSIONE fedora:latest sh -ec '
     dnf -y -q install shadow-utils diffutils >/dev/null
-    rpm -i /w/srv/latens.x86_64.rpm; cp /usr/bin/latens /tmp/giusto; install -m 755 /old/latens /usr/bin/latens
+    dnf -y -q install /w/srv/latens.x86_64.rpm # come nella guida
+    cp /usr/bin/latens /tmp/giusto; install -m 755 /old/latens /usr/bin/latens
     /usr/bin/latens update --beta --yes; cmp /usr/bin/latens /tmp/giusto; echo "OK   /usr/bin/latens è quello del pacchetto"'
   ;;
 Darwin)

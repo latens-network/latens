@@ -134,8 +134,10 @@ pub fn install(kind: &Kind, package: &Path, version: &str) -> Result<()> {
     match kind {
         Kind::Deb => run(Command::new("dpkg").arg("-i").arg(package)),
         // `--replacepkgs`: riesce anche se il pacchetto risulta già installato ma il file no.
+        // `--nosignature`: le Fedora dalla 45 rifiutano i pacchetti senza la firma propria degli
+        // .rpm. Questo è già stato controllato, byte per byte, contro il manifesto attestato.
         Kind::Rpm => run(Command::new("rpm")
-            .args(["-U", "--replacepkgs"])
+            .args(["-U", "--replacepkgs", "--nosignature"])
             .arg(package)),
         Kind::AppImage(target) => {
             executable(package)?;
