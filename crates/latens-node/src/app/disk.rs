@@ -6,7 +6,11 @@ use iroh_blobs::{format::collection::Collection, Hash};
 use latens::catalog::ContentKind;
 
 use super::{App, DlKind, DlState};
-use crate::{content::safe_relative, data::allowed_hashes, space};
+use crate::{
+    content::safe_relative,
+    data::{allowed_hashes, padding_hash},
+    space,
+};
 
 impl App {
     /// Contenuti che serviamo: file condivisi, blocchi del catalogo, cartelle con i loro file.
@@ -18,7 +22,8 @@ impl App {
             .iter()
             .map(|(h, p)| (*h, p.announced.clone().unwrap_or(ContentKind::File)))
             .collect();
-        let mut set = HashSet::new();
+        // Il blocco di riempimento serve a ogni fornitore.
+        let mut set = HashSet::from([padding_hash()]);
         for (h, kind) in roots {
             set.extend(allowed_hashes(&self.store, h, kind).await);
         }

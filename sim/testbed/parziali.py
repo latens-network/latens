@@ -102,7 +102,8 @@ try:
             got = hashlib.sha256(open(os.path.join(n.data, "scaricati", "prova.bin"), "rb").read()).hexdigest()
             if got != want: print("FALLITO: file diverso sul nodo", n.i); good = False
         left = {n.i: copies(n) for n in new}
-        fine = not any(left.values()); good &= fine
+        fine = max(left.values()) <= 4; good   # 4 MB: il blocco di riempimento
+        good &= fine
         print("OK  " if fine else "FALLITO", "nessuna copia nello store (MB)", left, flush=True)
         v = dl(old); print("OK  " if v and not done(v) else "FALLITO", "il nodo di prima resta in attesa", v); good &= bool(v) and not done(v)
         os.remove(os.path.join(source.data, "interfaccia.txt"))
