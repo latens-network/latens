@@ -333,7 +333,9 @@ mod tests {
 
     #[test]
     fn chiave_di_emergenza_valida() {
-        let key = Trust::default().emergency_key.expect("64 cifre esadecimali");
+        let key = Trust::default()
+            .emergency_key
+            .expect("64 cifre esadecimali");
         let key = ed25519_dalek::VerifyingKey::from_bytes(&key).unwrap();
         assert!(!key.is_weak());
     }
