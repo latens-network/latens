@@ -1,0 +1,52 @@
+name: attestazioni
+
+# Prova di fattibilità di docs/proposta-aggiornamenti.md: controlla con Latens (senza rete) i
+# pacchetti attestati da un'esecuzione di release.yml.
+on:
+  push:
+    branches: ["prova/attestazioni"]
+    paths: ["spikes/attestazioni/**", ".github/workflows/attestazioni.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  RUN_ID: "52639452738"
+
+jobs:
+  verifica:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+          path: dist
+          merge-multiple: true
+      - run: cargo build --release --locked --manifest-path spikes/attestazioni/Cargo.toml
+      - name: Radice di Sigstore in file locali
+        run: python spikes/attestazioni/scarica-radice.py radice
+      - name: Verifica di tutti i pacchetti
+        run: |
+          set -e
+          A=spikes/attestazioni/target/release/attestazioni
+          for f in dist/*; do
+            case "$f" in */bundle.json|*/SHA256SUMS.txt) continue;; esac
+            echo "== $f"
+            $A "$f" dist/bundle.json --ref refs/heads/prova/attestazioni --radice radice
+          done
+          f=$(ls dist/*.deb | head -1)
+          echo "== radice compresa nel programma"
+          $A "$f" dist/bundle.json --ref refs/heads/prova/attestazioni
+          echo "== regola vera (solo tag di versione): deve rifiutare questi pacchetti di prova"
+          if $A "$f" dist/bundle.json; then exit 1; else echo "OK   rifiutato"; fi

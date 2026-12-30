@@ -18,7 +18,7 @@ serde = { version = "1", features = ["derive"] }
 
 [workspace]
 members = [".", "crates/latens-node", "spikes/relay-transfer", "spikes/veilid-msg"]
-exclude = ["vendor"]
+exclude = ["vendor", "spikes/attestazioni"]
 resolver = "2"
 
 # Vedi vendor/README.md: una sola funzione cambiata.

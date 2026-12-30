@@ -1,0 +1,22 @@
+# Prova di fattibilità per docs/proposta-aggiornamenti.md. Fuori dal workspace: le sue dipendenze
+# non entrano nel programma finché non si decide.
+[package]
+name = "attestazioni"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+sigstore-verify = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
+sigstore-trust-root = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
+sigstore-tuf = { version = "0.18", default-features = false, features = ["aws-lc-rs"] }
+sigstore-types = { version = "0.18" }
+serde_json = "1"
+jiff = "1"
+tokio = { version = "1", features = ["rt"] }
+
+[profile.release]
+strip = true
+lto = "thin"
