@@ -133,7 +133,10 @@ fn writable(dir: &Path) -> bool {
 pub fn install(kind: &Kind, package: &Path, version: &str) -> Result<()> {
     match kind {
         Kind::Deb => run(Command::new("dpkg").arg("-i").arg(package)),
-        Kind::Rpm => run(Command::new("rpm").arg("-U").arg(package)),
+        // `--replacepkgs`: riesce anche se il pacchetto risulta già installato ma il file no.
+        Kind::Rpm => run(Command::new("rpm")
+            .args(["-U", "--replacepkgs"])
+            .arg(package)),
         Kind::AppImage(target) => {
             executable(package)?;
             let mut swap = Swap::default();

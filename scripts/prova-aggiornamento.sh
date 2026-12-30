@@ -10,10 +10,12 @@ mkdir srv && cp "$R"/dist/* "$R"/beta.json srv/
 PY=$(command -v python3 || command -v python)
 "$PY" -m http.server 8123 --bind 0.0.0.0 --directory srv >/dev/null 2>&1 & S=$!
 trap 'kill $S' EXIT
-export LATENS_URL_AGGIORNAMENTI=http://127.0.0.1:8123 LATENS_REF_DI_PROVA=$GITHUB_REF LATENS_FINGE_VERSIONE=0.0.1
+export LATENS_URL_AGGIORNAMENTI=http://127.0.0.1:8123 LATENS_REF_DI_PROVA=${LATENS_REF_DI_PROVA:-$GITHUB_REF} LATENS_FINGE_VERSIONE=0.0.1
 for _ in $(seq 50); do curl -sf $LATENS_URL_AGGIORNAMENTI/beta.json -o /dev/null && break; sleep 0.2; done
 
 titolo() { echo; echo "=== $*"; }
+# Verifica una condizione: con `set -e` un `[ ... ] && echo` falso passerebbe in silenzio.
+vero() { local what=$1; shift; if "$@"; then echo "OK   $what"; else echo "ERRORE: non è vero: $what"; exit 1; fi; }
 uguali() { cmp "$1" "$2" && echo "OK   $1 è quello del pacchetto"; }
 rifiuta() { # rifiuta <cosa> <comando...>
   local what=$1; shift
@@ -55,14 +57,17 @@ Linux)
   sudo install -m 755 "$OLD" /usr/bin/latens
   rifiuta "senza sudo" /usr/bin/latens update --beta --yes
   P1=$(systemctl show -p MainPID --value latens)
-  sudo -E /usr/bin/latens update --beta --yes
+  # Non `sudo -E`: il sudo delle Ubuntu recenti lo ignora.
+  sudo env LATENS_URL_AGGIORNAMENTI=$LATENS_URL_AGGIORNAMENTI LATENS_REF_DI_PROVA=$LATENS_REF_DI_PROVA LATENS_FINGE_VERSIONE=0.0.1 \
+    /usr/bin/latens update --beta --yes
   uguali /usr/bin/latens deb/usr/bin/latens
   sleep 5; systemctl is-active latens; P2=$(systemctl show -p MainPID --value latens)
-  [ "$P1" != "$P2" ] && echo "OK   servizio ripartito"
+  vero "servizio ripartito" [ "$P1" != "$P2" ]
   sudo ls -la /var/lib/latens/sigstore | head -4
 
   titolo ".rpm"
   docker run --rm --network host -v "$W:/w" -v "$(dirname "$OLD"):/old:ro" -e LATENS_URL_AGGIORNAMENTI -e LATENS_REF_DI_PROVA -e LATENS_FINGE_VERSIONE fedora:latest sh -ec '
+    dnf -y -q install shadow-utils diffutils >/dev/null
     rpm -i /w/srv/latens.x86_64.rpm; cp /usr/bin/latens /tmp/giusto; install -m 755 /old/latens /usr/bin/latens
     /usr/bin/latens update --beta --yes; cmp /usr/bin/latens /tmp/giusto; echo "OK   /usr/bin/latens è quello del pacchetto"'
   ;;
@@ -91,7 +96,7 @@ Darwin)
   "$I/latens.exe" update --beta --yes | tee out.txt
   uguali "$I/latens.exe" "$Z/latens.exe"; uguali "$I/latens-app.exe" "$Z/latens-app.exe"
   for _ in $(seq 60); do rm -f "$I/latens-app.exe.precedente" 2>/dev/null && [ ! -e "$I/latens-app.exe.precedente" ] && break; sleep 1; done
-  [ ! -e "$I/latens-app.exe.precedente" ] && echo "OK   il programma di prima non è più acceso"
+  vero "il programma di prima non è più acceso" [ ! -e "$I/latens-app.exe.precedente" ]
   sleep 3; tasklist | grep -i latens-app && echo "OK   gira quello nuovo"
   taskkill //F //IM latens-app.exe
   ;;
