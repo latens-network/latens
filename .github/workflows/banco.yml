@@ -18,10 +18,10 @@ jobs:
       - run: cargo build -p latens-node --bin latens --features diagnostica
       - uses: actions/upload-artifact@v4
         with: { name: latens, path: target/debug/latens }
-      - name: 10 nodi con 3 pseudonimi in più, 25 minuti
+      - name: 10 nodi con 3 pseudonimi in più, 36 minuti
         run: |
           cd sim/testbed
-          sudo LATENS_PSEUDONIMI=3 PYTHONUNBUFFERED=1 python3 testbed.py run --bin ../../target/debug/latens --nodes 10 --hours 0.42 --no-netem --out /tmp/tb
+          sudo LATENS_PSEUDONIMI=3 PYTHONUNBUFFERED=1 python3 testbed.py run --bin ../../target/debug/latens --nodes 10 --hours 0.6 --no-netem --out /tmp/tb
           sudo grep -h "\[extra" /tmp/tb/nodo*/nodo.log | sort | uniq -c | head || true
           sudo python3 esito.py /tmp/tb 40
   misura:

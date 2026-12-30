@@ -106,6 +106,16 @@ impl App {
                 }
                 wrote = 0;
             }
+            // Come per lo pseudonimo principale: se nell'ultima lettura la testa non c'era (casella
+            // presa da un altro nello stesso momento), si riscrive.
+            let lost = {
+                let seen = self.online_publishers.lock().unwrap();
+                !seen.is_empty() && !seen.contains(&id.public())
+            };
+            if lost && wrote > 0 && now.saturating_sub(wrote) > 660 {
+                eprintln!("[extra {k}] testa sparita, si riscrive");
+                wrote = 0;
+            }
             let slot = presence::slot_start(now);
             if wrote == 0 || (wrote < slot && now >= presence::write_at(&key, slot)) {
                 let head = Head::with_ext(
