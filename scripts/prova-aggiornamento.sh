@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prova generale di `latens update` nelle GitHub Actions, dopo la compilazione dei pacchetti: su ogni
 # sistema un programma che finge di essere la 0.0.1 si aggiorna davvero ai pacchetti attestati.
+# Parte da sola nei rami prova/** (job `prova` di release.yml).
 # Uso: prova-aggiornamento.sh <cartella "ready"> <latens compilato con la funzione diagnostica>
 set -euo pipefail
 R=$(cd "$1" && pwd) OLD=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
