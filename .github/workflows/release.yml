@@ -1,17 +1,18 @@
 name: release
 
-# Un tag vX.Y.Z compila tutto e pubblica la release su GitHub. A mano (Run workflow) compila
-# soltanto e lascia i file tra gli artefatti dell'esecuzione, per provarli.
+# Un tag vX.Y.Z compila tutto e pubblica una **versione di prova**: la ricevono solo i nodi che le
+# hanno chieste. Per darla a tutti: promote.yml. A mano (Run workflow) compila soltanto e lascia i
+# file tra gli artefatti dell'esecuzione, per provarli. Vedi docs/proposta-aggiornamenti.md.
 on:
   push:
     tags: ["v*"]
     # Prove dei pacchetti: solo artefatti, nessuna release.
     branches: ["prova/**"]
-    paths: [".github/workflows/release.yml", "packaging/**"]
+    paths: [".github/workflows/release.yml", "packaging/**", "crates/latens-node/src/update/**", "scripts/prova-aggiornamento.sh"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -145,12 +146,16 @@ jobs:
           name: windows
           path: dist/*
 
-  release:
-    # Si pubblica anche se manca macOS (i runner macOS di GitHub a volte non arrivano):
-    # i file macOS si aggiungono poi rilanciando i job falliti.
-    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.linux.result == 'success' && needs.windows.result == 'success'
+  manifest:
+    # Nomi definitivi, manifesto e attestazione. Solo questo job può chiedere firme a GitHub, e non
+    # esegue niente di scaricato da altri siti. Servono tutti i sistemi: una versione pubblicata
+    # non si può più completare.
     needs: [linux, macos, windows]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -159,19 +164,79 @@ jobs:
           merge-multiple: true
       - name: Names without version (stable links in the README)
         run: |
+          V=$(grep -m1 '^version' crates/latens-node/Cargo.toml | cut -d'"' -f2)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "::error::il tag $GITHUB_REF_NAME non corrisponde alla versione $V"; exit 1
+          fi
           cd dist
-          V=${GITHUB_REF_NAME#v}
           for f in *; do
             n=$(echo "$f" | sed -E "s/-$V-1\./\./; s/-$V-/-/; s/_${V}_/_/; s/-$V\./\./")
             if [ "$n" != "$f" ]; then mv "$f" "$n"; fi
           done
-          ls -la
-      - name: Scripts for servers
-        run: cp scripts/latens-remote.ps1 scripts/latens-remote.sh dist/
-      - name: Checksums
-        run: cd dist && sha256sum * > SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
+          cd ..
+          python3 scripts/manifesto.py "$V" dist > manifest.json
+          cat manifest.json
+      - uses: actions/attest-build-provenance@v3
+        id: attest
         with:
-          prerelease: false
-          body_path: packaging/RELEASE_NOTES.md
-          files: dist/*
+          subject-path: |
+            manifest.json
+            dist/*
+      - name: Document for the update channel, checksums
+        run: |
+          python3 scripts/documento.py manifest.json "${{ steps.attest.outputs.bundle-path }}" > beta.json
+          cp manifest.json scripts/latens-remote.ps1 scripts/latens-remote.sh dist/
+          (cd dist && sha256sum * > SHA256SUMS.txt && ls -la)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ready
+          path: |
+            dist
+            beta.json
+
+  prova:
+    # Solo nei rami di prova: `latens update` vero, su ogni sistema, con i pacchetti appena fatti.
+    if: startsWith(github.ref, 'refs/heads/prova/')
+    needs: [manifest]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_TEST_DEBUG: "0" }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: ready
+          path: ready
+      - name: Program replaced while running
+        run: cargo test --locked -p latens-node --test aggiorna -- --nocapture
+      - name: Real update
+        run: |
+          cargo build --locked -p latens-node --features diagnostica --bin latens
+          scripts/prova-aggiornamento.sh ready target/debug/latens${{ runner.os == 'Windows' && '.exe' || '' }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [manifest]
+    runs-on: ubuntu-latest
+    concurrency: { group: updates, cancel-in-progress: false }
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ready
+          path: ready
+      - name: Publish as a test version
+        # `gh` carica tutto in una bozza e la pubblica alla fine: con le versioni immutabili dopo
+        # non si aggiunge più niente.
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease --title "$GITHUB_REF_NAME" --notes-file packaging/RELEASE_NOTES.md ready/dist/*
+      - name: Test channel
+        run: scripts/pubblica-canale.sh beta.json ready/beta.json "Prova - $GITHUB_REF_NAME"

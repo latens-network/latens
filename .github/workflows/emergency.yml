@@ -1,0 +1,37 @@
+name: emergency
+
+# Pubblica un ordine firmato con il codice di emergenza (`latens emergency block 0.4.1`). Qui non
+# servono né passano le 24 parole: i nodi accettano l'ordine solo se la firma è giusta.
+on:
+  workflow_dispatch:
+    inputs:
+      order:
+        description: "La riga prodotta da latens emergency"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency: { group: updates, cancel-in-progress: false }
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ORDER: ${{ inputs.order }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add the order
+        run: |
+          set -eu
+          if git fetch -q --depth 1 origin updates; then git show FETCH_HEAD:orders.json > old.json 2>/dev/null || true; fi
+          [ -s old.json ] || echo '[]' > old.json
+          python3 - <<'PY'
+          import json, os
+          o = json.loads(os.environ["ORDER"])
+          assert set(o) == {"seq", "order", "value", "signature"}, "ordine non valido"
+          old = json.load(open("old.json"))
+          json.dump(old + [o] if o not in old else old, open("orders.json", "w"), indent=1)
+          PY
+          scripts/pubblica-canale.sh orders.json orders.json "Ordine di emergenza"

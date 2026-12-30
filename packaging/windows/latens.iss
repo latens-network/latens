@@ -73,7 +73,7 @@ Name: "{autodesktop}\Latens"; Filename: "{app}\latens-app.exe"; Tasks: desktopic
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Latens"; ValueData: """{app}\latens-app.exe"""; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\latens-app.exe"; Description: "{cm:LaunchProgram,Latens}"; Flags: nowait postinstall
+Filename: "{app}\latens-app.exe"; Description: "{cm:LaunchProgram,Latens}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM latens-app.exe /F"; Flags: runhidden; RunOnceId: "StopLatens"

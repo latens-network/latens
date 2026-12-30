@@ -36,5 +36,6 @@ pub mod servers;
 pub mod session;
 pub mod shards;
 pub mod sim;
+pub mod update;
 pub mod upnp;
 pub mod web;

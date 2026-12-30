@@ -1,0 +1,68 @@
+name: promote
+
+# Dà a tutti una versione già provata: stesso manifesto e stessi pacchetti, con una seconda
+# attestazione. Si avvia a mano dal ramo master. Vedi docs/proposta-aggiornamenti.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versione da promuovere, es. 0.4.1"
+        required: true
+      urgent:
+        description: "Correzione urgente: non aspettare i 7 giorni di prova"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: { group: updates, cancel-in-progress: false }
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  VERSION: ${{ inputs.version }}
+  URGENT: ${{ inputs.urgent }}
+
+jobs:
+  attest:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version
+        run: |
+          set -eu
+          echo "$VERSION" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+'
+          gh release download "v$VERSION" --pattern manifest.json
+          gh attestation verify manifest.json --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"
+          git fetch -q --depth 1 origin updates
+          git show FETCH_HEAD:beta.json > beta.json
+          git show FETCH_HEAD:stable.json > stable.json 2>/dev/null || rm -f stable.json
+          python3 scripts/controlla-promozione.py "$VERSION" "$(gh release view "v$VERSION" --json publishedAt --jq .publishedAt)" "$URGENT"
+      - uses: actions/attest-build-provenance@v3
+        id: attest
+        with:
+          subject-path: manifest.json
+      - run: python3 scripts/documento.py manifest.json beta.json "${{ steps.attest.outputs.bundle-path }}" > promoted.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: promoted
+          path: promoted.json
+
+  publish:
+    needs: [attest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: promoted
+      - run: scripts/pubblica-canale.sh stable.json promoted.json "Stabile - $VERSION"
+      - run: gh release edit "v$VERSION" --prerelease=false --latest

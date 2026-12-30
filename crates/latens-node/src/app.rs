@@ -472,6 +472,7 @@ impl App {
     }
 
     pub async fn start(data_dir: PathBuf) -> Result<Arc<App>> {
+        let _ = own_program();
         if let Some(bits) = crate::control::diag_env("LATENS_POW_BITS")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -2628,16 +2629,25 @@ fn needs_restart(old: &Config, new: &Config, connected: bool) -> bool {
 /// dell'interfaccia, così la pagina aperta nel browser continua a funzionare.
 pub const RESTARTED_ENV: &str = "LATENS_RESTARTED";
 
+/// Il file di questo programma, com'era all'avvio. Va chiesto subito: un aggiornamento lo rinomina
+/// mentre gira, e Linux dopo risponderebbe con il nome nuovo, cioè la versione di prima.
+fn own_program() -> Result<PathBuf> {
+    static OWN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    if let Some(p) = OWN.get() {
+        return Ok(p.clone());
+    }
+    // Un'AppImage gira da una cartella temporanea: quello da far ripartire è il suo file.
+    let exe = match crate::update::install::appimage() {
+        Some(image) => image,
+        None => std::env::current_exe()?,
+    };
+    Ok(OWN.get_or_init(|| exe).clone())
+}
+
 /// Il comando per ripartire uguale a ora.
 #[cfg(unix)]
 fn restart_command() -> Result<std::process::Command> {
-    let exe = std::env::current_exe()?;
-    // Su Linux, se il file è stato sostituito mentre girava.
-    let exe = match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
-        Some(s) => PathBuf::from(s),
-        None => exe,
-    };
-    let mut cmd = std::process::Command::new(exe);
+    let mut cmd = std::process::Command::new(own_program()?);
     cmd.args(std::env::args_os().skip(1))
         .env(RESTARTED_ENV, "1");
     Ok(cmd)
@@ -2670,7 +2680,7 @@ fn spawn_without_handles() -> Result<()> {
             Threading::{CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW},
         },
     };
-    let exe: Vec<u16> = std::env::current_exe()?
+    let exe: Vec<u16> = own_program()?
         .as_os_str()
         .encode_wide()
         .chain([0])

@@ -129,6 +129,7 @@ pub async fn serve(app: Arc<App>) -> Result<String> {
         .route("/review", get(review))
         .route("/debug", get(veilid_debug))
         .route("/quit", post(quit))
+        .route("/restart", post(restart))
         .route("/autostart", get(get_autostart).post(set_autostart))
         .route("/review/name", post(review_name))
         .route("/review/ignore", post(review_ignore))
@@ -786,6 +787,17 @@ async fn quit(State(ctx): State<Ctx>) -> StatusCode {
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         app.quit.notify_one();
+    });
+    StatusCode::OK
+}
+
+/// Riparte con il programma che c'è ora sul disco: lo chiede `latens update` dopo averlo
+/// sostituito.
+async fn restart(State(ctx): State<Ctx>) -> StatusCode {
+    let app = ctx.app.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        app.request_restart();
     });
     StatusCode::OK
 }

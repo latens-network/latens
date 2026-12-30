@@ -1,4 +1,6 @@
 #!/bin/sh
 # AppImage: app con interfaccia nel browser, dati in ~/.local/share/latens.
 HERE="$(dirname "$(readlink -f "$0")")"
+# `./Latens-x86_64.AppImage update` aggiorna questo stesso file.
+case "$1" in update) exec "$HERE/usr/bin/latens" "$@" ;; esac
 exec "$HERE/usr/bin/latens-app" "$@"

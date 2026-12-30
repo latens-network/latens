@@ -149,7 +149,13 @@ Sui server propongo quindi *Avvisami soltanto* di default, e il timer per chi lo
    Sigstore rinnova le proprie chiavi qualche volta l'anno: l'elenco firmato pesa 14 KB, si
    verifica da file locali e scade dopo circa 7 giorni, quindi i relay lo riscaricano ogni 2–3
    giorni. Resta da provare un cambio vero delle chiavi di Sigstore.
-2. Manifesto, promozione, codice di emergenza; `latens update` a mano su tutti i sistemi.
+2. **Scritta** (30/12/2026, ramo `aggiornamenti`), da provare su GitHub. Il manifesto è attestato una
+   prima volta alla compilazione (`release.yml`, canale di prova) e una seconda, identico, alla
+   promozione (`promote.yml`, canale stabile): un nodo sul canale stabile le pretende tutte e due.
+   `latens update` controlla, installa nel modo giusto per ogni sistema e fa ripartire il nodo; se
+   il programma nuovo non si avvia torna quello di prima (non con .deb e .rpm). I documenti dei
+   canali e gli ordini di emergenza stanno nel ramo `updates`. `latens emergency` crea il codice
+   e firma gli ordini, che `emergency.yml` pubblica.
 3. Manifesto dai relay, canali, attese, impostazioni e scheda Stato.
 4. Installazione automatica e ritorno alla versione precedente, un sistema alla volta: Windows,
    Linux, poi macOS.

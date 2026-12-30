@@ -31,6 +31,135 @@ struct Cli {
     cmd: Cmd,
 }
 
+/// Dove può stare la cartella dati di un nodo installato qui.
+fn data_dirs(data: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = data.into_iter().collect();
+    dirs.push(PathBuf::from("/var/lib/latens"));
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        dirs.push(PathBuf::from(local).join("Latens"));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join(".local/share/latens"));
+    }
+    dirs
+}
+
+/// `latens update`.
+async fn update(data: Option<PathBuf>, check: bool, beta: bool, yes: bool) -> Result<()> {
+    use latens_node::update::{self, fetch::Client, install, Channel};
+    let data = match data {
+        Some(d) => d,
+        None => {
+            let dirs = data_dirs(None);
+            dirs.iter()
+                .find(|d| install::is_running(d))
+                .or_else(|| dirs.iter().find(|d| d.is_dir()))
+                .or(dirs.last())
+                .cloned()
+                .unwrap_or_default()
+        }
+    };
+    let client = Client::new(&data)?;
+    let mine = update::current();
+    // Chi vuole le prove riceve la più recente tra prova e stabile.
+    let mut news = client.news(Channel::Stable).await?;
+    if beta {
+        if let Some(b) = client.news(Channel::Beta).await? {
+            if news.as_ref().is_none_or(|s| b.found.version > s.found.version) {
+                news = Some(b);
+            }
+        }
+    }
+    let Some(news) = news else {
+        println!("{}", latens_node::tr!("cli.update.nothing"));
+        return Ok(());
+    };
+    let new = news.found.name();
+    if news.found.version <= mine {
+        println!("{}", latens_node::tr!("cli.update.current", update::name(mine)));
+        return Ok(());
+    }
+    if news.effect.blocked.contains(&news.found.version) {
+        bail!(latens_node::tr!("cli.update.blocked", new));
+    }
+    println!("{}", latens_node::tr!("cli.update.available", new, update::name(mine)));
+    println!("{}", latens_node::tr!("cli.update.verified", news.trust.repo, news.found.commit));
+    if check {
+        return Ok(());
+    }
+    let kind = install::Kind::detect()?;
+    let package = kind
+        .package()
+        .and_then(|n| news.found.manifest.packages.iter().find(|p| p.name == n))
+        .with_context(|| latens_node::tr!("cli.update.no_package"))?;
+    if kind.needs_admin() {
+        bail!(latens_node::tr!("cli.update.need_admin"));
+    }
+    if !yes {
+        println!("{}", latens_node::tr!("cli.update.confirm"));
+        let mut line = String::new();
+        // Fine dell'input (nessuno davanti al terminale): non è un sì.
+        if std::io::stdin().read_line(&mut line)? == 0 {
+            return Ok(());
+        }
+    }
+    println!("{}", latens_node::tr!("cli.update.downloading", package.name, package.size.div_ceil(1_000_000)));
+    let tmp = tempfile::tempdir()?;
+    let file = client.package(&news, package, tmp.path()).await?;
+    install::install(&kind, &file, &new).with_context(|| latens_node::tr!("cli.update.failed"))?;
+    println!("{}", latens_node::tr!("cli.update.done", new));
+    // I pacchetti .deb e .rpm fanno ripartire da soli il servizio.
+    if !matches!(kind, install::Kind::Deb | install::Kind::Rpm) && install::is_running(&data) {
+        if install::restart_running(&data).await {
+            println!("{}", latens_node::tr!("cli.update.restarting"));
+        } else {
+            println!("{}", latens_node::tr!("cli.update.restart_yourself"));
+        }
+    }
+    Ok(())
+}
+
+/// `latens emergency …`: le parole si leggono dal terminale, mai dagli argomenti (resterebbero
+/// nella cronologia).
+fn emergency(what: Emergency) -> Result<()> {
+    use latens_node::update::orders::{hex, key_from_words, new_code, Order};
+    let (order, value) = match what {
+        Emergency::New => {
+            let (words, key) = new_code()?;
+            println!("{}\n", latens_node::tr!("cli.update.new_code"));
+            for (i, line) in words.split(' ').collect::<Vec<_>>().chunks(4).enumerate() {
+                let row: Vec<String> = line
+                    .iter()
+                    .enumerate()
+                    .map(|(j, w)| format!("{:>2}. {w:<10}", i * 4 + j + 1))
+                    .collect();
+                println!("  {}", row.join(" "));
+            }
+            println!(
+                "\n{}",
+                latens_node::tr!("cli.update.public_key", hex(&key.verifying_key().to_bytes()))
+            );
+            return Ok(());
+        }
+        Emergency::Block { version } => ("block", version),
+        Emergency::Hurry { version } => ("hurry", version),
+        Emergency::Repo { repository } => ("repo", repository),
+        Emergency::Key { public_key } => ("key", public_key),
+    };
+    println!("{}", latens_node::tr!("cli.update.ask_words"));
+    let mut words = String::new();
+    while words.split_whitespace().count() < 24 {
+        if std::io::stdin().read_line(&mut words)? == 0 {
+            break;
+        }
+    }
+    let key = key_from_words(&words).with_context(|| latens_node::tr!("cli.update.bad_words"))?;
+    let order = Order::sign(&key, latens_node::app::now_secs(), order, &value)?;
+    println!("{}\n", latens_node::tr!("cli.update.order_ready"));
+    println!("{}", serde_json::to_string(&order)?);
+    Ok(())
+}
+
 /// Mette un contenuto nel catalogo locale replicato (fase 10): un registro di un solo
 /// blocco firmato con l'identità della cartella dati, servito come una release, e la sua
 /// testa nella directory con il segnale di vita. Restituisce la casella della testa.
@@ -251,7 +380,39 @@ struct NetOpts {
 }
 
 #[derive(Subcommand)]
+enum Emergency {
+    /// Crea un codice nuovo: 24 parole da scrivere su carta, e la chiave pubblica
+    New,
+    /// Blocca una versione, es. 0.4.1
+    Block { version: String },
+    /// Correzione urgente: riduce l'attesa per questa versione
+    Hurry { version: String },
+    /// Il progetto si sposta: proprietario/nome#numero del repository su GitHub
+    Repo { repository: String },
+    /// Sostituisce il codice: chiave pubblica di quello nuovo
+    Key { public_key: String },
+}
+
+#[derive(Subcommand)]
 enum Cmd {
+    /// Cerca una versione nuova, controlla che venga da GitHub e la installa
+    Update {
+        /// Cartella dati del nodo (predefinita: quella del nodo installato qui)
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Dice soltanto se c'è una versione nuova
+        #[arg(long)]
+        check: bool,
+        /// Anche le versioni di prova
+        #[arg(long)]
+        beta: bool,
+        /// Installa senza chiedere conferma
+        #[arg(long, short = 'y')]
+        yes: bool,
+    },
+    /// Codice di emergenza degli aggiornamenti: per chi pubblica Latens
+    #[command(subcommand)]
+    Emergency(Emergency),
     /// Avvia un relay dati. Con --announce entra anche nella rete dei messaggi, si annuncia
     /// nella directory e verifica la raggiungibilità degli altri relay (con --veilid-port fa
     /// anche da bootstrap della rete privata).
@@ -968,16 +1129,15 @@ async fn main() -> Result<()> {
                 )
             );
         }
+        Cmd::Update {
+            data,
+            check,
+            beta,
+            yes,
+        } => update(data, check, beta, yes).await?,
+        Cmd::Emergency(what) => emergency(what)?,
         Cmd::Open { data } => {
-            let mut dirs: Vec<PathBuf> = data.into_iter().collect();
-            dirs.push(PathBuf::from("/var/lib/latens"));
-            if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-                dirs.push(PathBuf::from(local).join("Latens"));
-            }
-            if let Some(home) = std::env::var_os("HOME") {
-                dirs.push(PathBuf::from(home).join(".local/share/latens"));
-            }
-            let url = dirs
+            let url = data_dirs(data)
                 .iter()
                 .find_map(|d| std::fs::read_to_string(d.join(latens_node::web::GUI_URL_FILE)).ok())
                 .with_context(|| latens_node::tr!("cli.main.open_no_node"))?;
