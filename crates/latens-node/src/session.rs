@@ -239,6 +239,13 @@ impl Provider {
             return Ok(None);
         };
         let session = req.session;
+        let _serving = match &self.partial {
+            Some(p) => match Serving::start(p, session) {
+                Some(s) => Some(s),
+                None => return Ok(None),
+            },
+            None => None,
+        };
         let offer: OfferId = random16();
         let ctx = pair_context(&session, &offer);
         let tag = hex(&session[..4]);
@@ -562,6 +569,22 @@ impl Provider {
     }
 }
 
+/// Una richiesta a cui chi scarica sta rispondendo.
+struct Serving(Arc<Progress>, SessionId);
+
+impl Serving {
+    fn start(p: &Arc<Progress>, s: SessionId) -> Option<Self> {
+        let new = p.serving.lock().unwrap().insert(s);
+        new.then(|| Self(p.clone(), s))
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.0.serving.lock().unwrap().remove(&self.1);
+    }
+}
+
 struct CloseOnDrop(Arc<tokio::sync::Semaphore>);
 
 impl Drop for CloseOnDrop {
@@ -751,6 +774,8 @@ pub struct Progress {
     pieces: Mutex<Option<Arc<Mutex<Pieces>>>>,
     /// Le nostre richieste di questo download.
     ours: Mutex<HashSet<SessionId>>,
+    /// Richieste a cui stiamo già rispondendo: chi scarica le ripete, e basta un collegamento.
+    serving: Mutex<HashSet<SessionId>>,
 }
 
 impl Progress {

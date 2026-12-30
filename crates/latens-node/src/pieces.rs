@@ -203,7 +203,10 @@ impl Pieces {
 
     /// Una fonte parziale appena collegata: la sua mappa conta per la rarità finché esiste.
     pub fn add_peer(&mut self, m: &SharedMap) {
-        self.peers.push(Arc::downgrade(m));
+        let m = Arc::downgrade(m);
+        if !self.peers.iter().any(|p| p.ptr_eq(&m)) {
+            self.peers.push(m);
+        }
     }
 
     /// I pezzi che abbiamo adesso, da dire agli altri. `None` se non c'è niente da offrire o se
@@ -387,6 +390,8 @@ mod tests {
         let b = map(6, &[1, 2, 5]);
         p.add_peer(&a);
         p.add_peer(&b);
+        p.add_peer(&b);
+        assert_eq!(p.peers.len(), 2);
         // Alla fonte completa si chiede quello che nessun altro ha.
         let mut x = [p.take(None).unwrap(), p.take(None).unwrap()];
         x.sort();

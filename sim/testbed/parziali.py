@@ -6,6 +6,7 @@
 
 Rete: 2 nodi noti, 3 relay (2, 3, 4), una fonte lenta (5), tre che scaricano e hanno accettato (6, 7, 8), uno che
 non ha scelto o è vecchio (9).
+ 0. i tre si scambiano davvero pezzi, e il primo finisce molto prima che se ognuno prendesse tutto dalla fonte;
  1. appena uno dei tre ha finito, la fonte si spegne: gli altri due finiscono lo stesso;
  2. il 9 resta fermo a metà, come prima, e non dà errori; finisce quando la fonte torna.
 """
@@ -22,10 +23,21 @@ KEY = f"latens-testbed-{random.randrange(16**12):012x}"
 class Args: bin = BIN; bootstraps = 2
 
 
+PARTIAL = {}   # nodo -> fonti parziali viste insieme, al massimo
+
+
 def dl(n):
     """(stato, pezzi, in tutto, fonti, di cui parziali)"""
     d = n.api("/downloads") or []
+    if d: PARTIAL[n.i] = max(PARTIAL.get(n.i, 0), d[0].get("partial_sources") or 0)
     return tuple(d[0].get(k) for k in ("state", "pieces_done", "pieces_total", "sources", "partial_sources")) if d else None
+
+
+def sessions(nodes, last=40):
+    """Le righe del registro sulle trattative."""
+    for n in nodes:
+        lines = [l.rstrip()[:240] for l in open(os.path.join(n.data, "nodo.log"), errors="replace") if "[" in l or "session" in l or "request" in l]
+        print(f"--- nodo {n.i}", *lines[-last:], sep="\n", flush=True)
 
 
 def wait(what, ok, get, nodes, secs):
@@ -72,6 +84,11 @@ try:
     done = lambda v: v and v[0] == "completato"
     good &= good and wait("uno ha finito", lambda s: any(done(s[i]) for i in (6, 7, 8)), dl, new + [old], 1800)
     if good:
+        took, copy = time.time() - t, MB * 8 / UP
+        fine = all(PARTIAL.get(n.i) for n in new)
+        print("OK  " if fine else "FALLITO", "si scambiano pezzi (fonti parziali viste)", PARTIAL, flush=True); good &= fine
+        fine = took < copy * 3   # in quattro, senza scambio, ci vogliono quattro copie
+        print("OK  " if fine else "FALLITO", f"il primo finisce in {took:.0f} s, {took/copy:.1f} copie", flush=True); good &= fine
         source.stop(); print(f"fonte spenta dopo {time.time()-t:.0f} s", {n.i: dl(n) for n in new + [old]}, flush=True)
         good &= wait("finiscono anche gli altri due", lambda s: all(map(done, s.values())), dl, new, 900)
         for n in new:
@@ -84,6 +101,7 @@ try:
         time.sleep(30); old.api("/downloads/retry", "POST", {"hash": file})
         good &= wait("e il nodo di prima finisce", lambda s: done(s[9]), dl, [old], 1500)
 finally:
+    if not good: sessions(apps[3:7])
     for n in nodes: n.stop()
     tb.clean()
 print("RISULTATO:", "tutto bene" if good else "qualcosa non va")
