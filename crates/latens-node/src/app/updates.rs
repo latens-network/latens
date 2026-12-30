@@ -135,8 +135,10 @@ impl App {
                 let known = !self.updates.page().is_empty();
                 next_ask = t + jitter(if known { EVERY } else { RETRY } / short);
             }
-            // Solo chi fa da relay: il suo indirizzo è già pubblico.
-            if t >= next_web && self.relay.lock().unwrap().running {
+            // Solo chi fa da relay davvero, provato da fuori: il suo indirizzo è già pubblico. Il
+            // relay in ascolto non basta, lo è anche dietro un router chiuso.
+            let public = *self.relay_public.borrow() == Some(true);
+            if t >= next_web && public {
                 if let Err(e) = self.ask_web().await {
                     println!("{}", crate::tr!("cli.app.errore", format!("{e:#}")));
                 }

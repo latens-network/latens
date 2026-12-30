@@ -33,8 +33,10 @@ def serve(folder, port):
 
 
 def view(n):
+    """(ha già il programma nuovo, versione che propone, nodi vicini)"""
     s = n.api("/status") or {}
-    return s.get("version"), (s.get("update") or {}).get("version"), (s.get("veilid_traffic") or {}).get("peers", 0)
+    new = filecmp.cmp(n.exe, f"{ROOT}/nuovo/latens", shallow=False)
+    return new, (s.get("update") or {}).get("version"), (s.get("veilid_traffic") or {}).get("peers", 0)
 
 
 def wait(what, ok, nodes, secs):
@@ -63,7 +65,8 @@ try:
         tb.write_app_config(n, KEY, records, 0, seeds)
         p = os.path.join(n.data, "config.json"); c = json.load(open(p))
         c.update(beta_updates=True, auto_update=n.i == 5)
-        if n.i > 4: c.update(relay_public_url=None)
+        if n.i > 4:   # come dietro un router chiuso: il relay ascolta ma da fuori non si raggiunge
+            tb.sh(f"ip netns exec {tb.ns(n.i)} iptables -I INPUT ! -i lo -p tcp --dport 3340 -j DROP")
         json.dump(c, open(p, "w"))
         n.exe = os.path.join(ROOT, f"programma{n.i}", "latens"); os.makedirs(os.path.dirname(n.exe)); shutil.copy(BIN, n.exe)
         env = tb.env_for()
@@ -71,12 +74,12 @@ try:
                    LATENS_URL_AGGIORNAMENTI=f"http://{tb.BRIDGE_IP}:{8001 if n.i == 2 else 8002}")
         n.start(n.exe, ["app", "--headless", "--data", n.data], env)
     good &= wait("il relay 2 ha trovato la versione sul web", lambda s: s[2][1] == VERSION, apps, 900)
-    good &= good and wait("tutti lo sanno, dai relay", lambda s: all(VERSION in v[:2] for v in s.values()), apps, 900)
+    good &= good and wait("tutti lo sanno, dai relay", lambda s: all(v[1] == VERSION or v[0] for v in s.values()), apps, 900)
     # Le attese di prova durano al massimo 12 minuti dalla compilazione.
-    good &= good and wait("il nodo 5 si è aggiornato ed è in rete", lambda s: s[5][0] == VERSION and s[5][2] > 0, apps[3:], 1500)
+    good &= good and wait("il nodo 5 si è aggiornato ed è in rete", lambda s: s[5][0] and s[5][1] is None and s[5][2] > 0, apps[3:], 1500)
     if good:
-        same = filecmp.cmp(apps[3].exe, f"{ROOT}/nuovo/latens", shallow=False)
-        print("OK  " if same else "FALLITO", "il programma del nodo 5 è quello del pacchetto"); good &= same
+        run = os.readlink(f"/proc/{apps[3].proc.pid}/exe"); same = run == apps[3].exe
+        print("OK  " if same else "FALLITO", "il nodo 5 gira con il programma nuovo:", run); good &= same
         same = filecmp.cmp(apps[4].exe, BIN, shallow=False)
         print("OK  " if same else "FALLITO", "quello del nodo 6 non è cambiato", view(apps[4])); good &= same
         time.sleep(30)
