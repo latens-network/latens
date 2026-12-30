@@ -586,5 +586,6 @@
  "gui.news.0.5.0.1": "**Wie downloadt, levert ook.** Terwijl je een bestand downloadt, kunnen anderen de delen die je al hebt bij jou ophalen, en jij die van hen. Valt de bron weg, dan kunnen de downloaders toch klaar komen, zolang ze samen alle delen hebben.",
  "gui.news.0.5.0.2": "Het bestand komt niet in de catalogus en privébestanden doen niet mee. Als de download klaar is, bied je het niet meer aan.",
  "gui.news.0.5.0.3": "Ook wie maar een deel van het bestand heeft, kan het je nu aanbieden: wie een relay beheert, kan makkelijker achterhalen wie het downloadt.",
- "gui.news.0.5.0.4": "Het geldt voor downloads die je na het accepteren start. Je kunt het altijd uitzetten in Instellingen."
+ "gui.news.0.5.0.4": "Het geldt voor downloads die je na het accepteren start. Je kunt het altijd uitzetten in Instellingen.",
+ "cli.app.space_freed": "ruimte: {0} interne kopieën van al gedownloade bestanden worden vrijgemaakt ({1} MB)"
 }

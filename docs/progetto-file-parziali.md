@@ -103,6 +103,12 @@ download vecchi già completati, dopo aver controllato che il file esista.
 
 Se cambi o cancelli il file, smetti di fornirlo.
 
+**Scritto** nel ramo `versione-0.5.5` (`src/space.rs`, `src/app/disk.rs`). In più rispetto al previsto:
+
+- *Rimuovi* cancella anche i pezzi di un download non finito; il file già completato resta;
+- all'avvio si liberano anche le copie dei download tolti dalla lista con le versioni precedenti;
+- se il file dell'utente manca o ha un'altra dimensione, la copia interna non si tocca.
+
 ## 5. I file delicati
 
 In **Condivisi**, un riquadro *Dipendono da te*: i file di cui sei l'unica fonte completa conosciuta,

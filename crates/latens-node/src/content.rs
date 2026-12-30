@@ -99,12 +99,14 @@ pub fn safe_relative(name: &str) -> PathBuf {
     out
 }
 
-/// Ricrea la cartella scaricata dentro `folder`, con il suo nome e le sottocartelle.
+/// Ricrea la cartella scaricata dentro `folder`, con il suo nome e le sottocartelle. I file per cui
+/// `copy` è vero restano anche nello store, gli altri si spostano.
 pub async fn export_folder(
     store: &Store,
     root: Hash,
     folder: &Path,
     name: &str,
+    copy: impl Fn(&Hash) -> bool,
 ) -> Result<PathBuf> {
     let collection = Collection::load(root, store)
         .await
@@ -117,9 +119,7 @@ pub async fn export_folder(
         if let Some(parent) = out.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        store
-            .blobs()
-            .export(*hash, &out)
+        crate::space::export(store, *hash, &out, copy(hash))
             .await
             .with_context(|| crate::tr!("cli.content.scrittura_di", out.display()))?;
     }
@@ -310,6 +310,7 @@ mod tests {
             built.root,
             &tmp.path().join("scaricati"),
             "Mia cartella",
+            |_| true,
         )
         .await
         .unwrap();

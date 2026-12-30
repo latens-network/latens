@@ -35,6 +35,7 @@ pub mod reputation;
 pub mod secret;
 pub mod servers;
 pub mod session;
+pub mod space;
 pub mod shards;
 pub mod sim;
 pub mod update;

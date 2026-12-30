@@ -586,5 +586,6 @@
  "gui.news.0.5.0.1": "**Chi scarica fornisce anche.** Mentre scarichi un file, gli altri possono prendere da te i pezzi che hai già, e tu da loro. Se la fonte si spegne, chi sta scaricando può finire lo stesso, purché insieme abbiate tutti i pezzi.",
  "gui.news.0.5.0.2": "Il file non entra nel catalogo e i file privati restano fuori. Quando il download è finito, smetti di offrirlo.",
  "gui.news.0.5.0.3": "Anche chi ha solo una parte del file può ora offrirtelo: per chi gestisce un relay diventa più facile scoprire chi lo scarica.",
- "gui.news.0.5.0.4": "Vale per i download che cominci dopo aver accettato. Si spegne quando vuoi in Impostazioni."
+ "gui.news.0.5.0.4": "Vale per i download che cominci dopo aver accettato. Si spegne quando vuoi in Impostazioni.",
+ "cli.app.space_freed": "spazio: libero {0} copie interne di file già scaricati ({1} MB)"
 }

@@ -586,5 +586,6 @@
  "gui.news.0.5.0.1": "**Quien descarga también proporciona.** Mientras descargas un archivo, los demás pueden tomar de ti las partes que ya tienes, y tú las suyas. Si la fuente se apaga, quienes lo descargan pueden terminar igualmente, siempre que entre todos tengáis todas las partes.",
  "gui.news.0.5.0.2": "El archivo no entra en el catálogo y los archivos privados quedan fuera. Cuando termina la descarga, dejas de ofrecerlo.",
  "gui.news.0.5.0.3": "Ahora también puede ofrecértelo quien solo tiene una parte del archivo: a quien gestiona un relay le resulta más fácil descubrir quién lo descarga.",
- "gui.news.0.5.0.4": "Vale para las descargas que empieces después de aceptar. Puedes desactivarlo cuando quieras en Ajustes."
+ "gui.news.0.5.0.4": "Vale para las descargas que empieces después de aceptar. Puedes desactivarlo cuando quieras en Ajustes.",
+ "cli.app.space_freed": "espacio: libero {0} copias internas de archivos ya descargados ({1} MB)"
 }

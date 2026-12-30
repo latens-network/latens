@@ -586,5 +586,6 @@
  "gui.news.0.5.0.1": "**Quem descarrega também fornece.** Enquanto descarrega um ficheiro, os outros podem obter de si as partes que já tem, e o contrário também. Se a fonte se desligar, quem está a descarregar pode terminar na mesma, desde que em conjunto tenham todas as partes.",
  "gui.news.0.5.0.2": "O ficheiro não entra no catálogo e os ficheiros privados ficam de fora. Quando a transferência termina, deixa de o oferecer.",
  "gui.news.0.5.0.3": "Agora também lho pode oferecer quem só tem uma parte do ficheiro: torna-se mais fácil, para quem gere um relay, descobrir quem o descarrega.",
- "gui.news.0.5.0.4": "Aplica-se às transferências que iniciar depois de aceitar. Pode desativar quando quiser nas Definições."
+ "gui.news.0.5.0.4": "Aplica-se às transferências que iniciar depois de aceitar. Pode desativar quando quiser nas Definições.",
+ "cli.app.space_freed": "espaço: a libertar {0} cópias internas de ficheiros já descarregados ({1} MB)"
 }

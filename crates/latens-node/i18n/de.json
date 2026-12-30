@@ -586,5 +586,6 @@
  "gui.news.0.5.0.1": "**Wer herunterlädt, stellt auch bereit.** Während Sie eine Datei herunterladen, können andere die Teile von Ihnen holen, die Sie schon haben, und Sie deren Teile. Geht die Quelle offline, können die Herunterladenden trotzdem fertig werden, sofern sie zusammen alle Teile haben.",
  "gui.news.0.5.0.2": "Die Datei kommt nicht in den Katalog, und private Dateien bleiben ausgenommen. Ist der Download fertig, bieten Sie sie nicht mehr an.",
  "gui.news.0.5.0.3": "Auch wer nur einen Teil der Datei hat, kann sie Ihnen nun anbieten: Für Betreiber eines Relays wird es leichter, herauszufinden, wer sie herunterlädt.",
- "gui.news.0.5.0.4": "Es gilt für Downloads, die Sie nach dem Akzeptieren beginnen. In den Einstellungen können Sie es jederzeit ausschalten."
+ "gui.news.0.5.0.4": "Es gilt für Downloads, die Sie nach dem Akzeptieren beginnen. In den Einstellungen können Sie es jederzeit ausschalten.",
+ "cli.app.space_freed": "Speicherplatz: {0} interne Kopien bereits heruntergeladener Dateien werden freigegeben ({1} MB)"
 }

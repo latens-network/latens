@@ -4,6 +4,7 @@
 pub mod feed_sync;
 pub mod lists_sync;
 pub mod partials;
+mod disk;
 pub mod review;
 pub mod sampling;
 pub mod updates;
@@ -239,8 +240,8 @@ const INBOX_ROUTE_CACHE_SECS: u64 = 10 * 60;
 const FEED_COPIERS: usize = 3;
 const DIRECT_SOURCES: usize = 5;
 
-/// Il file passa dallo store (cartella dati) e poi va copiato nella cartella dei download: su
-/// entrambi i dischi deve restare almeno il minimo libero.
+/// Il file passa dallo store (cartella dati) e poi va nella cartella dei download (spostato, se il
+/// disco è lo stesso): su entrambi i dischi deve restare almeno il minimo libero.
 fn enough_space(places: &[PathBuf], need: u64) -> Result<()> {
     for place in places {
         if let Some(free) = crate::config::free_space(place) {
@@ -372,6 +373,7 @@ pub struct App {
     pub config: Mutex<Config>,
     pub store: Store,
     _fs: FsStore,
+    space: Arc<crate::space::Space>,
     pub control: OnceCell<Control>,
     pub net_status: Mutex<String>,
     identity: Arc<Identity>,
@@ -494,7 +496,7 @@ impl App {
         let config = Config::load_or_default(&data_dir)?;
         crate::i18n::set_language(config.language.as_deref());
         config.save(&data_dir)?;
-        let fs = FsStore::load(data_dir.join("blobs")).await?;
+        let (fs, space) = crate::space::Space::open(&data_dir.join("blobs")).await?;
         let data_dir2 = data_dir.clone();
         let identity =
             Arc::new(tokio::task::spawn_blocking(move || Identity::load_key(&data_dir2)).await??);
@@ -521,6 +523,7 @@ impl App {
             config: Mutex::new(config),
             store: (*fs).clone(),
             _fs: fs,
+            space,
             control: OnceCell::new(),
             net_status: Mutex::new(crate::tr!("cli.app.connecting")),
             identity,
@@ -1030,8 +1033,12 @@ impl App {
     // -----------------------------------------------------------------------
 
     async fn share_loop(self: Arc<Self>) {
+        let mut first = true;
         loop {
             self.scan_all().await;
+            if std::mem::take(&mut first) {
+                self.reclaim_space().await;
+            }
             tokio::time::sleep(RESCAN_EVERY).await;
         }
     }
@@ -1814,9 +1821,9 @@ impl App {
         Ok(())
     }
 
-    /// Toglie un download dalla lista; se è in corso lo interrompe (i pezzi presi restano
-    /// nello store, un nuovo download dello stesso file riparte da lì).
-    pub fn remove_download(&self, hash: Hash) -> Result<()> {
+    /// Toglie un download dalla lista; se è in corso lo interrompe. I pezzi presi si cancellano; il
+    /// file già completato, nella cartella dei download, resta.
+    pub fn remove_download(self: &Arc<Self>, hash: Hash) -> Result<()> {
         let removed = {
             let mut dl = self.downloads.lock().unwrap();
             let pos = dl
@@ -1830,6 +1837,8 @@ impl App {
         }
         let _ = std::fs::remove_file(self.layout_path(hash));
         self.save_downloads();
+        let (me, kind) = (self.clone(), removed.kind.content());
+        tokio::spawn(async move { me.free_download(hash, kind).await });
         Ok(())
     }
 
@@ -2006,6 +2015,8 @@ impl App {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         };
+        // Tolto dalla lista e chiesto di nuovo: prima finisce la cancellazione di quello di prima.
+        self.space.settled(hash).await;
         let (max_sources, folder, hide_sizes, news) = {
             let c = self.config.lock().unwrap();
             (
@@ -2103,7 +2114,8 @@ impl App {
             match &kind {
                 DlKind::File => {
                     let out = unique_path(&folder, &sanitize_name(&name));
-                    self.store.blobs().export(hash, &out).await?;
+                    let copy = self.used_elsewhere(hash).await.contains(&hash);
+                    crate::space::export(&self.store, hash, &out, copy).await?;
                     let size = std::fs::metadata(&out)?.len();
                     let wanted = self.wanted_sha(hash);
                     let (shown, declared) = {
@@ -2127,6 +2139,9 @@ impl App {
                     if wanted.is_some() && wanted != actual {
                         // Cercato con l'hash del sito ufficiale: non è quel file.
                         let _ = std::fs::remove_file(&out);
+                        if !copy {
+                            self.space.free([hash]);
+                        }
                         anyhow::bail!("{}", crate::tr!("cli.app.sha_mismatch"));
                     }
                     if shown.is_some() && shown != actual {
@@ -2135,14 +2150,25 @@ impl App {
                     Ok(out)
                 }
                 DlKind::Folder => {
-                    let out = content::export_folder(&self.store, hash, &folder, &name).await?;
+                    let out = {
+                        let used = self.used_elsewhere(hash).await;
+                        content::export_folder(&self.store, hash, &folder, &name, |h| {
+                            used.contains(h)
+                        })
+                        .await?
+                    };
                     self.learn_truth(hash, 1, None, None);
                     Ok(out)
                 }
                 DlKind::Private(key) => {
                     let code = ShareCode::parse(&format!("{}#{key}", hash.to_hex()))
                         .with_context(|| crate::tr!("cli.app.chiave_non_valida"))?;
-                    content::open_private(&self.store, &code, &folder).await
+                    let out = content::open_private(&self.store, &code, &folder).await?;
+                    // Aperto: la copia cifrata non serve più.
+                    if !self.used_elsewhere(hash).await.contains(&hash) {
+                        self.space.free([hash]);
+                    }
+                    Ok(out)
                 }
             }
         }

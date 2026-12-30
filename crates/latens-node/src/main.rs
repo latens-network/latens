@@ -1341,7 +1341,7 @@ async fn main() -> Result<()> {
                     .parent()
                     .map(|p| p.to_path_buf())
                     .unwrap_or_else(|| out.clone());
-                latens_node::content::export_folder(&store, hash, &parent, &name).await?
+                latens_node::content::export_folder(&store, hash, &parent, &name, |_| true).await?
             } else {
                 let out = std::path::absolute(&out)?;
                 store.blobs().export(hash, &out).await?;
@@ -1876,7 +1876,7 @@ async fn demo_content(
     )
     .await?;
     print_report(&report);
-    let out = content::export_folder(&store_a, root, &tmp.join("scaricati"), &hit.name).await?;
+    let out = content::export_folder(&store_a, root, &tmp.join("scaricati"), &hit.name, |_| true).await?;
     let mut same = true;
     for rel in ["video.bin", "foto/mare/spiaggia.jpg", "foto/note.txt"] {
         let a = std::fs::read(src.join(rel))?;

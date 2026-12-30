@@ -586,5 +586,6 @@
  "gui.news.0.5.0.1": "**Downloaders also provide.** While you download a file, others can take from you the pieces you already have, and you can take theirs. If the source goes offline, those downloading can still finish, as long as together you have every piece.",
  "gui.news.0.5.0.2": "The file does not enter the catalogue, and private files are left out. When the download is finished, you stop offering it.",
  "gui.news.0.5.0.3": "Someone who has only part of the file can now offer it to you: it becomes easier for whoever runs a relay to find out who is downloading it.",
- "gui.news.0.5.0.4": "It applies to downloads you start after accepting. You can turn it off at any time in Settings."
+ "gui.news.0.5.0.4": "It applies to downloads you start after accepting. You can turn it off at any time in Settings.",
+ "cli.app.space_freed": "space: freeing {0} internal copies of files already downloaded ({1} MB)"
 }
