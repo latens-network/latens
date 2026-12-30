@@ -8,6 +8,7 @@ Rete: 2 nodi noti, 3 relay (2, 3, 4), una fonte lenta (5), tre che scaricano e h
 non ha scelto o è vecchio (9).
  0. i tre si scambiano davvero pezzi, e il primo finisce molto prima che se ognuno prendesse tutto dalla fonte;
  1. appena uno dei tre ha finito, la fonte si spegne: gli altri due finiscono lo stesso;
+ 1b. a download finito non restano copie nello store; tolto dalla lista e chiesto di nuovo, si riscarica;
  2. il 9 resta fermo a metà, come prima, e non dà errori; finisce quando la fonte torna.
 """
 import hashlib, json, os, random, shutil, sys, time
@@ -48,6 +49,12 @@ def wait(what, ok, get, nodes, secs):
         if time.time() - shown > 20: shown = time.time(); print(f"     {time.time()-t:.0f} s", st, flush=True)
         time.sleep(1)
     print(f"FALLITO {what}: {st}", flush=True); return False
+
+
+def copies(n):
+    """MB tenuti nello store oltre al file dell'utente"""
+    d = os.path.join(n.data, "blobs", "data")
+    return sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d) if f.endswith(".data")) >> 20
 
 
 def status(n):
@@ -94,10 +101,21 @@ try:
         for n in new if good else []:
             got = hashlib.sha256(open(os.path.join(n.data, "scaricati", "prova.bin"), "rb").read()).hexdigest()
             if got != want: print("FALLITO: file diverso sul nodo", n.i); good = False
+        left = {n.i: copies(n) for n in new}
+        fine = not any(left.values()); good &= fine
+        print("OK  " if fine else "FALLITO", "nessuna copia nello store (MB)", left, flush=True)
         v = dl(old); print("OK  " if v and not done(v) else "FALLITO", "il nodo di prima resta in attesa", v); good &= bool(v) and not done(v)
         os.remove(os.path.join(source.data, "interfaccia.txt"))
         source.start(BIN, ["app", "--headless", "--data", source.data], tb.env_for())
         good &= wait("la fonte è tornata", lambda s: s[5][0] and s[5][2] == 1, status, [source], 900)
+        # Tolto dalla lista, il file cancellato a mano, chiesto di nuovo: lo store non deve credere di averlo.
+        n = new[0]; path = os.path.join(n.data, "scaricati", "prova.bin")
+        n.api("/downloads/remove", "POST", {"hash": file}); time.sleep(2)
+        if not os.path.exists(path): print("FALLITO: Rimuovi ha cancellato il file dell'utente"); good = False
+        else: os.remove(path)
+        n.api("/downloads", "POST", {"hash": file, "name": "prova.bin", "kind": "file", "code": "", "sha256": ""})
+        good &= wait("riscaricato dopo averlo tolto", lambda s: done(s[6]), dl, [n], 900)
+        if good and hashlib.sha256(open(path, "rb").read()).hexdigest() != want: print("FALLITO: file diverso"); good = False
         time.sleep(30); old.api("/downloads/retry", "POST", {"hash": file})
         good &= wait("e il nodo di prima finisce", lambda s: done(s[9]), dl, [old], 1500)
 finally:
