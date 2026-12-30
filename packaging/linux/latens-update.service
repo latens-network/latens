@@ -1,0 +1,10 @@
+[Unit]
+Description=Latens: install a new version when its waiting time is over
+Documentation=https://github.com/latens-network/latens
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# As root, unlike the node: the node must not be able to change its own program.
+ExecStart=/usr/bin/latens update --when-due --data /var/lib/latens

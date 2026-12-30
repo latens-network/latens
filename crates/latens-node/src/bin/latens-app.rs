@@ -64,6 +64,7 @@ fn main() {
         Ok(rt) => rt,
         Err(e) => fatal(&dir, &format!("avvio runtime: {e}")),
     };
+    latens_node::app::updates::set_desktop();
     let started = rt.block_on(async {
         let app = App::start(dir.clone()).await?;
         let url = web::serve(app.clone()).await?;

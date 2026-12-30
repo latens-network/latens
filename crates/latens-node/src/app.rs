@@ -5,6 +5,7 @@ pub mod feed_sync;
 pub mod lists_sync;
 pub mod review;
 pub mod sampling;
+pub mod updates;
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -398,6 +399,9 @@ pub struct App {
     restart: std::sync::atomic::AtomicBool,
     /// Pagine servite dal relay integrato: annuncio firmato ed elenco dei pari.
     relay_pages: Arc<data::RelayPages>,
+    /// Cosa si sa delle versioni nuove, e a che punto è un'installazione.
+    pub updates: crate::update::store::Updates,
+    update_progress: Mutex<updates::Progress>,
     /// Identità del relay integrato (esadecimale), quando è stata caricata.
     pub relay_id: OnceCell<String>,
     /// Rubrica dei relay: configurazione più quelli verificati, con memoria su disco.
@@ -502,8 +506,11 @@ impl App {
             &data_dir_for_private.join(feed_sync::CATALOG_DB_FILE),
         )?;
         let catalog_interrupt = catalog_db.interrupt_handle();
+        let updates = crate::update::store::Updates::open(&data_dir);
         let app = Arc::new(App {
             data_dir,
+            updates,
+            update_progress: Default::default(),
             config: Mutex::new(config),
             store: (*fs).clone(),
             _fs: fs,
@@ -574,6 +581,7 @@ impl App {
         tokio::spawn(app.clone().appear());
         tokio::spawn(app.clone().reachability_loop());
         tokio::spawn(app.clone().sampling_loop());
+        tokio::spawn(app.clone().update_loop());
         Ok(app)
     }
 
@@ -1104,6 +1112,7 @@ impl App {
     /// Chiusura ordinata: ritira dal catalogo tutte le nostre voci, perché da spenti non
     /// possiamo servirle. Alla prossima accensione vengono annunciate di nuovo.
     pub async fn shutdown(self: &Arc<Self>) {
+        self.closed_well();
         let Some(control) = self.control.get().cloned() else {
             return;
         };
@@ -2740,6 +2749,9 @@ pub async fn run_blocking_web(data_dir: PathBuf, headless: bool) -> Result<()> {
     if restarted {
         wait_previous(&data_dir).await;
         wait_message_port(&data_dir);
+    }
+    if !headless {
+        updates::set_desktop();
     }
     let app = App::start(data_dir).await?;
     let url = crate::web::serve(app.clone()).await?;

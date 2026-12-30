@@ -186,6 +186,8 @@ label.check { display: flex; gap: .5em; align-items: baseline; } label.check inp
       <label class="check"><input type="checkbox" name="hide_sizes"> <span data-i18n="gui.cfg.hide_sizes"></span> <small data-i18n="gui.cfg.hide_sizes_hint"></small></label>
       <label class="check"><input type="checkbox" name="filter_protected"> <span data-i18n="gui.cfg.filter_protected"></span> <small data-i18n="gui.cfg.filter_protected_hint"></small></label>
       <label class="check"><input type="checkbox" name="sample_network"> <span data-i18n="gui.cfg.sample_network"></span> <small data-i18n="gui.cfg.sample_network_hint"></small></label>
+      <label class="check"><input type="checkbox" name="auto_update"> <span data-i18n="gui.cfg.auto_update"></span> <small data-i18n="gui.cfg.auto_update_hint"></small></label>
+      <label class="check"><input type="checkbox" name="beta_updates"> <span data-i18n="gui.cfg.beta_updates"></span> <small data-i18n="gui.cfg.beta_updates_hint"></small></label>
       <p><button class="main" type="submit" data-i18n="gui.cfg.save"></button> <span class="muted" id="cfg-info"></span></p>
       <p class="muted" data-i18n="gui.cfg.restart_note"></p>
     </form>
@@ -210,6 +212,7 @@ label.check { display: flex; gap: .5em; align-items: baseline; } label.check inp
   </section>
 
   <section id="stato">
+    <div class="panel" id="upd" hidden></div>
     <div class="panel"><dl id="status"></dl></div>
   </section>
 </main>
@@ -442,7 +445,7 @@ async function loadConfig() {
   f.download_folder.value = c.download_folder;
   f.relays.value = lines(c.relays); f.network_key.value = c.network_key || ""; f.bootstrap.value = lines(c.bootstrap);
   f.relay_port.value = c.relay_port; f.veilid_port.value = c.veilid_port; f.relay_limit_mbit.value = c.relay_limit_mbit; f.relay_total_mbit.value = c.relay_total_mbit || ""; f.upload_limit_mbit.value = c.upload_limit_mbit || 0; f.download_limit_mbit.value = c.download_limit_mbit || 0;
-  f.relay_public_url.value = c.relay_public_url || ""; f.max_sources.value = c.max_sources; f.max_uploads.value = c.max_uploads; f.hide_sizes.checked = !!c.hide_sizes; f.filter_protected.checked = !!c.filter_protected; f.sample_network.checked = !!c.sample_network;
+  f.relay_public_url.value = c.relay_public_url || ""; f.max_sources.value = c.max_sources; f.max_uploads.value = c.max_uploads; f.hide_sizes.checked = !!c.hide_sizes; f.filter_protected.checked = !!c.filter_protected; f.sample_network.checked = !!c.sample_network; f.auto_update.checked = !!c.auto_update; f.beta_updates.checked = !!c.beta_updates;
   f.language.value = c.language || "";
   f.dataset.gui = c.gui_port;
   const sv = await api("/servers");
@@ -467,7 +470,7 @@ $("#cfg").onsubmit = async (e) => {
     shared_folders: [], download_folder: f.download_folder.value.trim(),
     servers: unlines(f.servers.value), relays: unlines(f.relays.value), network_key: f.network_key.value.trim() || null, bootstrap: unlines(f.bootstrap.value),
     relay_port: +f.relay_port.value, veilid_port: +f.veilid_port.value, relay_limit_mbit: +f.relay_limit_mbit.value, relay_total_mbit: f.relay_total_mbit.value ? +f.relay_total_mbit.value : null, upload_limit_mbit: +f.upload_limit_mbit.value || 0, download_limit_mbit: +f.download_limit_mbit.value || 0,
-    relay_public_url: f.relay_public_url.value.trim() || null, gui_port: +(f.dataset.gui || 0), max_sources: +f.max_sources.value, max_uploads: +f.max_uploads.value, hide_sizes: f.hide_sizes.checked, filter_protected: f.filter_protected.checked, sample_network: f.sample_network.checked,
+    relay_public_url: f.relay_public_url.value.trim() || null, gui_port: +(f.dataset.gui || 0), max_sources: +f.max_sources.value, max_uploads: +f.max_uploads.value, hide_sizes: f.hide_sizes.checked, filter_protected: f.filter_protected.checked, sample_network: f.sample_network.checked, auto_update: f.auto_update.checked, beta_updates: f.beta_updates.checked,
     language: f.language.value || null,
   };
   try {
@@ -477,6 +480,42 @@ $("#cfg").onsubmit = async (e) => {
   }
   catch (err) { $("#cfg-info").textContent = T("gui.error", err.message); }
 };
+
+// Aggiornamenti: un riquadro in Stato, e una riga in alto in ogni scheda. Si ridisegna solo se
+// cambia qualcosa, per non togliere il pulsante da sotto il mouse.
+let UPD = "";
+function renderUpdate(st) {
+  const u = st.update, box = $("#upd");
+  const when = u.at && new Date(Math.max(u.at * 1000, Date.now())).toLocaleString(LANG, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const msg = [];
+  if (u.blocked) msg.push(`<div class="warn">${esc(T("gui.upd.blocked", st.version))}</div>`);
+  if (u.failed) msg.push(`<div class="warn">${esc(T("gui.upd.failed", u.failed))}</div>`);
+  if (u.error) msg.push(`<div class="warn">${esc(T("gui.upd.error", u.error))}</div>`);
+  if (u.working) msg.push(`<p><b>${esc(T("gui.upd.working", u.working))}</b></p>`);
+  else if (u.version) {
+    msg.push(`<p><b>${esc(T("gui.upd.ready", u.version))}</b>${u.beta ? ` <span class="tag">${esc(T("gui.upd.beta"))}</span>` : ""}</p>`);
+    msg.push(`<p>${esc(!u.can_install ? T("gui.upd.terminal") : u.at ? T("gui.upd.auto", when) : T("gui.upd.manual"))}</p>`);
+    msg.push(`<p class="muted">${esc(T("gui.upd.source", u.repo, (u.commit || "").slice(0, 10)))}${u.nodes[1] ? " " + esc(T("gui.upd.nodes", u.nodes[0], u.nodes[1])) : ""}</p>`);
+    if (u.can_install) msg.push(`<p><button class="main" type="button" id="upd-now">${esc(T("gui.upd.now"))}</button>${u.at ? ` <button class="small" type="button" id="upd-later">${esc(T("gui.upd.postpone"))}</button>` : ""}</p>`);
+  }
+  const html = msg.join("");
+  if (html === UPD) return;
+  UPD = html; box.innerHTML = html; box.hidden = !html;
+  if ($("#upd-now")) $("#upd-now").onclick = async () => {
+    const from = performance.now();
+    await post("/update", {}); refresh();
+    // Riparte allo stesso indirizzo con un'interfaccia nuova: la pagina va ricaricata.
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const s = await api("/status");
+        if (s.uptime_ms < performance.now() - from) return location.reload();
+        if (!s.update.working) return refresh();
+      } catch (_) { /* sta ripartendo */ }
+    }
+  };
+  if ($("#upd-later")) $("#upd-later").onclick = async () => { await post("/update/postpone", {}); refresh(); };
+}
 
 async function refresh() {
   try {
@@ -495,8 +534,12 @@ async function refresh() {
     const color = !st.network_ready ? "var(--warn)" : { verde: "var(--ok)", giallo: "var(--warn)", rosso: "var(--bad)" }[st.reach?.status] || "var(--muted)";
     $("#dot i").style.background = color;
     $("#dot span").textContent = st.network_ready ? T("gui.online") : st.network;
-    const up = st.catalog && st.catalog.update;
+    renderUpdate(st);
+    // L'avviso di sempre serve solo finché la versione nuova non è arrivata e controllata.
+    const up = !st.update.version && st.catalog && st.catalog.update;
     $("#warnings").innerHTML = st.warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join("")
+      + (st.update.blocked ? `<div class="warn">${esc(T("gui.upd.blocked", st.version))}</div>` : "")
+      + (st.update.version && !st.update.working ? `<div class="warn">${esc(T("gui.upd.ready", st.update.version))} <a href="#stato" onclick="document.querySelector('[data-tab=stato]').click(); return false">${esc(T("gui.tab.status"))}</a></div>` : "")
       + (up ? `<div class="warn">${esc(T("gui.update_available", up[0], up[1], up[2], st.catalog.version))} <a href="https://github.com/latens-network/latens/releases" target="_blank" rel="noopener">${esc(T("gui.update_download"))}</a></div>` : "")
       + (st.catalog && st.catalog.foreign_heads && !up ? `<div class="warn">${esc(T("gui.foreign_heads", st.catalog.foreign_heads))} <a href="https://github.com/latens-network/latens/releases" target="_blank" rel="noopener">${esc(T("gui.update_download"))}</a></div>` : "")
       + (st.catalog && st.catalog.low_disk ? `<div class="warn">${esc(T("gui.low_disk"))}</div>` : "")

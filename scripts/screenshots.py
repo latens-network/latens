@@ -54,7 +54,10 @@ DOWNLOADS = [
     dl("open-weather-observations-1990-2020.parquet", 1740 * MB, "scarica", 0.18, 1, int(1.4 * MB)),
     dl("field-recordings-dawn-chorus", 540 * MB, "completato", 1, kind="cartella"),
 ]
+NO_UPDATE = {"version": None, "beta": False, "commit": None, "repo": "latens-network/latens", "at": None, "can_install": False,
+             "working": None, "error": None, "failed": None, "blocked": False, "nodes": [0, 12]}
 STATUS = {
+    "update": NO_UPDATE,
     "version": VERSION, "network_ready": True, "network": "ready (Latens private network)", "warnings": [],
     "now": NOW, "pseudonym": h("pseudonym")[:12],
     "reach": {"status": "verde", "summary": EN["cli.upnp.porta_aperta_automaticamente_sul_router"].format(41873),

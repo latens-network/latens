@@ -130,15 +130,17 @@ fn writable(dir: &Path) -> bool {
 
 /// Installa `package`. Chi chiama ha già controllato che sia quello del manifesto. Dopo, il
 /// programma nuovo deve avviarsi e dire la sua versione; se no torna quello di prima, dove si può.
-pub fn install(kind: &Kind, package: &Path, version: &str) -> Result<()> {
+/// Restituisce cosa ha sostituito, per [`roll_back`].
+pub fn install(kind: &Kind, package: &Path, version: &str) -> Result<Vec<(PathBuf, PathBuf)>> {
     match kind {
-        Kind::Deb => run(Command::new("dpkg").arg("-i").arg(package)),
+        Kind::Deb => run(Command::new("dpkg").arg("-i").arg(package)).map(|_| vec![]),
         // `--replacepkgs`: riesce anche se il pacchetto risulta già installato ma il file no.
         // `--nosignature`: le Fedora dalla 45 rifiutano i pacchetti senza la firma propria degli
         // .rpm. Questo è già stato controllato, byte per byte, contro il manifesto attestato.
         Kind::Rpm => run(Command::new("rpm")
             .args(["-U", "--replacepkgs", "--nosignature"])
-            .arg(package)),
+            .arg(package))
+        .map(|_| vec![]),
         Kind::AppImage(target) => {
             executable(package)?;
             let mut swap = Swap::default();
@@ -313,12 +315,14 @@ impl Swap {
         Ok(())
     }
 
-    fn keep_if(mut self, check: impl FnOnce() -> Result<()>) -> Result<()> {
-        let r = check();
-        if r.is_err() {
-            self.undo();
+    fn keep_if(mut self, check: impl FnOnce() -> Result<()>) -> Result<Vec<(PathBuf, PathBuf)>> {
+        match check() {
+            Ok(()) => Ok(self.done),
+            Err(e) => {
+                self.undo();
+                Err(e)
+            }
         }
-        r
     }
 
     fn undo(&mut self) {
@@ -327,6 +331,28 @@ impl Swap {
             let _ = std::fs::rename(&old, &target);
         }
     }
+}
+
+/// Rimette i programmi di prima. Quelli nuovi, forse ancora accesi, restano accanto con
+/// `.scartato`.
+pub fn roll_back(replaced: &[(PathBuf, PathBuf)]) -> Result<()> {
+    ensure!(
+        !replaced.is_empty() && replaced.iter().all(|(_, old)| old.exists()),
+        "la versione di prima non c'è più"
+    );
+    for (target, old) in replaced {
+        let bad = beside(target, ".scartato");
+        let _ = remove(&bad);
+        if target.exists() {
+            std::fs::rename(target, &bad)?;
+        }
+        if let Err(e) = std::fs::rename(old, target) {
+            let _ = std::fs::rename(&bad, target);
+            return Err(e.into());
+        }
+        let _ = remove(&bad);
+    }
+    Ok(())
 }
 
 /// Copia un file o una cartella, con permessi e collegamenti.
@@ -470,6 +496,12 @@ mod tests {
         probe(&inst.join("latens.precedente"), "0.3.2").unwrap();
         assert!(!inst.join("latens-app").exists());
         // Una seconda volta non si inceppa sul `.precedente`.
-        install(&kind, &tgz, "0.4.0").unwrap();
+        script(&inst.join("latens"), "0.3.3");
+        let replaced = install(&kind, &tgz, "0.4.0").unwrap();
+        // E si può tornare indietro anche dopo, una volta sola.
+        roll_back(&replaced).unwrap();
+        probe(&inst.join("latens"), "0.3.3").unwrap();
+        assert!(roll_back(&replaced).is_err());
+        assert_eq!(std::fs::read_dir(&inst).unwrap().count(), 1);
     }
 }

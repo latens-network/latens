@@ -130,6 +130,8 @@ pub async fn serve(app: Arc<App>) -> Result<String> {
         .route("/debug", get(veilid_debug))
         .route("/quit", post(quit))
         .route("/restart", post(restart))
+        .route("/update", post(update_now))
+        .route("/update/postpone", post(update_postpone))
         .route("/autostart", get(get_autostart).post(set_autostart))
         .route("/review/name", post(review_name))
         .route("/review/ignore", post(review_ignore))
@@ -341,6 +343,7 @@ struct StatusView {
     announced: usize,
     downloads_active: usize,
     warnings: Vec<String>,
+    update: crate::app::updates::UpdateView,
 }
 
 #[derive(Deserialize)]
@@ -459,6 +462,8 @@ async fn status(State(ctx): State<Ctx>) -> Json<StatusView> {
         .control
         .get()
         .is_some_and(|c| c.traffic().is_some_and(|t| t.peers == 0));
+    // Prima, non dentro: là i lucchetti presi per gli altri campi restano chiusi fino alla fine.
+    let update = app.update_view();
     Json(StatusView {
         uptime_ms: app.started_at.elapsed().as_millis() as u64,
         version: env!("CARGO_PKG_VERSION"),
@@ -490,6 +495,7 @@ async fn status(State(ctx): State<Ctx>) -> Json<StatusView> {
         announced: app.feed_entries(),
         downloads_active,
         warnings,
+        update,
     })
 }
 
@@ -802,6 +808,17 @@ async fn restart(State(ctx): State<Ctx>) -> StatusCode {
     StatusCode::OK
 }
 
+/// "Aggiorna ora": risponde subito; a che punto è lo dice `/status`.
+async fn update_now(State(ctx): State<Ctx>) -> StatusCode {
+    tokio::spawn(ctx.app.clone().install_update());
+    StatusCode::ACCEPTED
+}
+
+async fn update_postpone(State(ctx): State<Ctx>) -> StatusCode {
+    ctx.app.postpone_update();
+    StatusCode::OK
+}
+
 async fn get_autostart() -> Json<crate::autostart::State> {
     Json(crate::autostart::state())
 }
@@ -869,7 +886,11 @@ async fn rescan(State(ctx): State<Ctx>) -> StatusCode {
 }
 
 async fn get_config(State(ctx): State<Ctx>) -> Json<Config> {
-    Json(ctx.app.config.lock().unwrap().clone())
+    let auto = ctx.app.auto_update();
+    let mut cfg = ctx.app.config.lock().unwrap().clone();
+    // Nell'interfaccia sempre una scelta visibile, anche se nessuno l'ha ancora fatta.
+    cfg.auto_update = Some(auto);
+    Json(cfg)
 }
 
 /// La configurazione salvata; `restarting` = per applicarla il programma sta ripartendo.

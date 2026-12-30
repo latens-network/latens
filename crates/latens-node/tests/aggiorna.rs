@@ -120,3 +120,55 @@ fn sostituito_mentre_gira() {
         assert_eq!(exe, new);
     }
 }
+
+/// Un aggiornamento che per tre avvii è finito male: al quarto il nodo rimette da sé il programma
+/// di prima, riparte con quello e non riprova più quella versione.
+#[test]
+fn torna_indietro_da_solo() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (inst, data) = (tmp.path().join("programma"), tmp.path().join("dati"));
+    std::fs::create_dir_all(&inst).unwrap();
+    std::fs::create_dir_all(&data).unwrap();
+    let name = format!("latens{}", std::env::consts::EXE_SUFFIX);
+    let (exe, old) = (inst.join(&name), inst.join(format!("{name}.precedente")));
+    std::fs::copy(env!("CARGO_BIN_EXE_latens"), &exe).unwrap();
+    // Lo stesso programma, riconoscibile da un byte in coda.
+    let mut b = std::fs::read(env!("CARGO_BIN_EXE_latens")).unwrap();
+    b.push(0);
+    std::fs::copy(&exe, &old).unwrap();
+    std::fs::write(&old, &b).unwrap();
+    let state = data.join("aggiornamenti.json");
+    let v = env!("CARGO_PKG_VERSION");
+    std::fs::write(
+        &state,
+        serde_json::json!({"pending": {"version": v, "replaced": [[exe, old]], "starts": 3, "was_online": true}})
+            .to_string(),
+    )
+    .unwrap();
+    let child = Command::new(&exe)
+        .args(["app", "--headless", "--data"])
+        .arg(&data)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let _close = Close(&data, child);
+    let read = || -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(&state).unwrap_or_default()).unwrap_or_default()
+    };
+    wait("ritorno al programma di prima", || {
+        !old.exists() && std::fs::metadata(&exe).is_ok_and(|m| m.len() == b.len() as u64)
+    });
+    assert_eq!(read()["failed"], serde_json::json!([v]));
+    assert!(read()["pending"].is_null());
+    // Riparte, e resta acceso.
+    std::thread::sleep(Duration::from_secs(5));
+    wait("ripartenza", || {
+        ask(&data, "GET", "/api/status").is_some_and(|r| r.0 == 200)
+    });
+    #[cfg(target_os = "linux")]
+    {
+        let run = std::fs::read_link(format!("/proc/{}/exe", _close.1.id())).unwrap();
+        assert_eq!(std::fs::metadata(run).unwrap().len(), b.len() as u64);
+    }
+}

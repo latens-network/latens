@@ -33,6 +33,29 @@ rifiuta "ref diverso dal tag" env -u LATENS_REF_DI_PROVA "$OLD" update --data "$
 
 vecchio() { mkdir -p "$1"; cp "$OLD" "$1/$(basename "$OLD")"; }
 
+# "Aggiorna ora" dall'interfaccia, su un nodo acceso: sostituisce il programma, riparte e conferma.
+acceso() { # acceso <programma giusto>
+  titolo "Aggiorna ora, dall'interfaccia"
+  local exe=acceso/$(basename "$OLD") d=$W/dati url tok
+  vecchio acceso; mkdir -p "$d"; echo '{"beta_updates": true, "auto_update": false}' > "$d/config.json"
+  # Quello che di solito arriva dai relay: qui lo legge il comando, che lo lascia nella cartella dati.
+  "$exe" update --data "$d" --beta --check
+  "$exe" app --headless --data "$d" > nodo.txt 2>&1 &
+  chiedi() { url=$(cut -d/ -f1-3 "$d/interfaccia.txt" 2>/dev/null) && tok=$(sed 's/.*#t=//' "$d/interfaccia.txt" | tr -d '\r\n') &&
+    curl -sf -m 10 -H "x-latens-token: $tok" "$@" "$url/api/$cosa"; }
+  stato() { cosa=status chiedi | "$PY" -c "import json,sys; s=json.load(sys.stdin); u=s['update']; print($1)" 2>/dev/null | tr -d '\r'; }
+  for _ in $(seq 60); do [ "$(stato "u['version']")" ] && break; sleep 1; done
+  echo "prima: $(stato "s['version'], u['version'], u['can_install'], u['at']")"
+  cosa=update chiedi -X POST -d '{}' -H 'Content-Type: application/json'
+  for _ in $(seq 120); do [ "$(stato "u['version'], u['working']")" = "None None" ] && break; sleep 1; done
+  echo "dopo: $(stato "s['version'], u['version'], u['error'], s['uptime_ms']")"
+  uguali "$exe" "$1"
+  vero "il nodo è ripartito con quello nuovo" [ "$(stato "u['version'], u['error'], u['failed']")" = "None None None" ]
+  for _ in $(seq 90); do grep -q '"pending":null' "$d/aggiornamenti.json" && break; sleep 2; done
+  vero "aggiornamento confermato" grep -q '"pending":null' "$d/aggiornamenti.json"
+  cosa=quit chiedi -X POST -d '{}' || true; sleep 5
+}
+
 case "$(uname -s)" in
 Linux)
   mkdir tgz && tar xzf srv/latens-linux-x86_64.tar.gz -C tgz --strip-components=1
@@ -44,6 +67,8 @@ Linux)
   uguali mano/latens "$OLD"
   mano/latens update --data "$W/d" --beta --yes
   uguali mano/latens tgz/latens
+
+  acceso tgz/latens
 
   titolo "AppImage"
   mkdir montata && vecchio montata/usr/bin && echo vecchia > L.AppImage && chmod +x L.AppImage
@@ -82,11 +107,13 @@ Darwin)
   titolo "archivio"
   mkdir tgz && tar xzf srv/latens-macos-universal.tar.gz -C tgz --strip-components=1
   vecchio mano; mano/latens update --data "$W/d" --beta --yes; uguali mano/latens tgz/latens
+  acceso tgz/latens
   ;;
 *)
   mkdir zip && /c/Windows/System32/tar.exe -xf srv/latens-windows-x64.zip -C zip; Z=$(echo zip/*)
   titolo "zip"
   vecchio mano; mano/latens.exe update --data "$W/d" --beta --yes; uguali mano/latens.exe "$Z/latens.exe"
+  acceso "$Z/latens.exe"
 
   titolo "installer, con Latens acceso"
   MSYS_NO_PATHCONV=1 srv/Latens-windows-x64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART

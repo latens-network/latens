@@ -8,7 +8,7 @@ on:
     tags: ["v*"]
     # Prove dei pacchetti: solo artefatti, nessuna release.
     branches: ["prova/**"]
-    paths: [".github/workflows/release.yml", "packaging/**", "crates/latens-node/src/update/**", "scripts/prova-aggiornamento.sh"]
+    paths: [".github/workflows/release.yml", "packaging/**", "crates/latens-node/src/update/**", "crates/latens-node/src/app/updates.rs", "sim/testbed/aggiornamenti.py", "scripts/prova-aggiornamento.sh"]
   workflow_dispatch:
 
 permissions:
@@ -218,6 +218,27 @@ jobs:
         run: |
           cargo build --locked -p latens-node --features diagnostica --bin latens
           scripts/prova-aggiornamento.sh ready target/debug/latens${{ runner.os == 'Windows' && '.exe' || '' }}
+
+  rete:
+    # Solo nei rami di prova: nodi veri in una rete isolata, che sanno della versione dai relay.
+    if: startsWith(github.ref, 'refs/heads/prova/')
+    needs: [manifest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y iproute2 iptables curl
+      - uses: actions/download-artifact@v4
+        with:
+          name: ready
+          path: ready
+      - name: Updates spread by the relays
+        run: |
+          cargo build --locked -p latens-node --features diagnostica --bin latens
+          cp target/debug/latens /tmp/latens-banco
+          sudo LATENS_REF_DI_PROVA=$GITHUB_REF PYTHONUNBUFFERED=1 python3 sim/testbed/aggiornamenti.py /tmp/latens-banco /tmp/agg ready
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

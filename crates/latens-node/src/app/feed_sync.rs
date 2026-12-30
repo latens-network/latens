@@ -61,6 +61,10 @@ pub struct CatalogStatus {
     pub copy_error: Option<String>,
     /// Versione più recente in uso nella rete, quanti nodi accesi la usano e su quanti.
     pub update: Option<(String, usize, usize)>,
+    /// Nodi accesi per versione davvero in uso (anche di prova), e nodi di prova su cui una
+    /// versione non ha funzionato.
+    pub versions: std::collections::BTreeMap<String, usize>,
+    pub versions_failed: std::collections::BTreeMap<String, usize>,
     /// Versione di questa app.
     pub version: String,
     /// Teste di nodi con un formato che questa versione non sa leggere (ultimo giro).
@@ -361,8 +365,20 @@ impl App {
             {
                 let mut ext = self.list_pointers_ext();
                 ext.push((heads::HEAD_EXT_INBOX, self.inbox.public().to_vec()));
+                let mine = crate::update::current();
+                if self.updates.declared(mine) != mine {
+                    ext.push((heads::HEAD_EXT_VERSION, heads::version_bytes(mine)));
+                }
+                // Lo dicono solo i nodi di prova, che lo hanno accettato: serve a chi decide se
+                // darla a tutti.
+                let testing = self.config.lock().unwrap().beta_updates;
+                if let Some(v) = self.updates.failed(mine).filter(|_| testing) {
+                    let v = crate::update::parse_exact(&v).unwrap_or_default();
+                    ext.push((heads::HEAD_EXT_FAILED, heads::version_bytes(v)));
+                }
                 ext
             },
+            self.updates.declared(crate::update::current()),
         );
         let res = heads::publish_head(control, &head, feed.head_slot, now).await;
         {
@@ -653,6 +669,17 @@ impl App {
             .iter()
             .filter(|h| h.online && h.publisher != me && established.contains(&h.publisher))
             .collect();
+        let (mut versions, mut versions_failed) = (
+            std::collections::BTreeMap::new(),
+            std::collections::BTreeMap::new(),
+        );
+        for h in &online {
+            let v = heads::version_in(&h.ext, heads::HEAD_EXT_VERSION).unwrap_or(h.app_version);
+            *versions.entry(crate::update::name(v)).or_insert(0) += 1;
+            if let Some(v) = heads::version_in(&h.ext, heads::HEAD_EXT_FAILED) {
+                *versions_failed.entry(crate::update::name(v)).or_insert(0) += 1;
+            }
+        }
         let newest = online.iter().map(|h| h.app_version).max();
         let newer = newest.filter(|v| *v > mine).map(|v| {
             let n = online.iter().filter(|h| h.app_version > mine).count();
@@ -761,6 +788,8 @@ impl App {
         st.feeds_failed = bad;
         st.copy_error = last_err;
         st.update = update;
+        st.versions = versions;
+        st.versions_failed = versions_failed;
         st.releases = releases;
         st.sources = sources;
         st.publishers = publishers;

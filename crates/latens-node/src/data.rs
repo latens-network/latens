@@ -57,6 +57,8 @@ pub struct RelayPages {
     /// `GET /latens-entry`: la dichiarazione firmata di nodo di ingresso (vedi
     /// [`crate::entry`]); vuota = questo nodo non lo è.
     pub entry: Mutex<Vec<u8>>,
+    /// `GET /latens-update`: cosa si sa degli aggiornamenti (vedi [`crate::update::store`]).
+    pub update: Mutex<Vec<u8>>,
     /// Ultima volta che un altro nodo ha detto di aver provato l'ingresso con successo. Serve
     /// solo a mostrarlo in Stato: chiunque può dirlo, e non cambia niente per gli altri.
     pub entry_confirmed: Mutex<Option<std::time::Instant>>,
@@ -67,6 +69,8 @@ pub const RELAY_ANN_PATH: &str = "/latens-ann";
 
 /// Percorso dell'elenco dei pari del relay.
 pub const RELAY_PEERS_PATH: &str = "/latens-peers";
+
+use crate::update::store::{PAGE_PATH as UPDATE_PATH, TAG_PATH as UPDATE_TAG_PATH};
 
 pub use crate::relay_tls::{RelaySigner, Who};
 
@@ -354,6 +358,7 @@ const PEER_LISTS_PER_MIN: u32 = 300;
 struct LocalRate {
     hits: Mutex<HashMap<std::net::IpAddr, (std::time::Instant, u32)>>,
     peer_lists: Mutex<Option<(std::time::Instant, u32)>>,
+    updates: Mutex<Option<(std::time::Instant, u32)>>,
 }
 
 impl LocalRate {
@@ -382,7 +387,16 @@ impl LocalRate {
 
     /// Conta un elenco dei pari servito; falso oltre il tetto complessivo del minuto.
     fn allow_peer_list(&self) -> bool {
-        let mut slot = self.peer_lists.lock().unwrap();
+        Self::allow_shared(&self.peer_lists)
+    }
+
+    /// Lo stesso per la pagina degli aggiornamenti, con un conto suo.
+    fn allow_update(&self) -> bool {
+        Self::allow_shared(&self.updates)
+    }
+
+    fn allow_shared(slot: &Mutex<Option<(std::time::Instant, u32)>>) -> bool {
+        let mut slot = slot.lock().unwrap();
         let now = std::time::Instant::now();
         let e = slot.get_or_insert((now, 0));
         if now.duration_since(e.0) >= Duration::from_secs(60) {
@@ -634,6 +648,8 @@ async fn answer_local(
         || path == RELAY_PEERS_PATH.as_bytes()
         || path == crate::entry::ENTRY_PATH.as_bytes()
         || path == crate::entry::ENTRY_OK_PATH.as_bytes()
+        || path == UPDATE_PATH.as_bytes()
+        || path == UPDATE_TAG_PATH.as_bytes()
     {
         let Some(pages) = pages else { return false };
         if path == crate::entry::ENTRY_OK_PATH.as_bytes() && !peer.is_loopback() {
@@ -643,6 +659,13 @@ async fn answer_local(
             pages.ann.lock().unwrap().clone()
         } else if path.starts_with(crate::entry::ENTRY_PATH.as_bytes()) {
             pages.entry.lock().unwrap().clone()
+        } else if path == UPDATE_PATH.as_bytes() {
+            pages.update.lock().unwrap().clone()
+        } else if path == UPDATE_TAG_PATH.as_bytes() {
+            match pages.update.lock().unwrap().as_slice() {
+                [] => Vec::new(),
+                page => crate::update::store::tag(page).into_bytes(),
+            }
         } else {
             pages.peers.lock().unwrap().clone()
         };
@@ -655,9 +678,11 @@ async fn answer_local(
         return false;
     };
     let peers_page = path == RELAY_PEERS_PATH.as_bytes();
+    let update_page = path == UPDATE_PATH.as_bytes();
     let ask = match ask {
         _ if !rate.allow(peer) => Ask::TooMany,
         Ask::Page(_) if peers_page && !rate.allow_peer_list() => Ask::TooMany,
+        Ask::Page(_) if update_page && !rate.allow_update() => Ask::TooMany,
         ask => ask,
     };
     let mut extra = String::new();
@@ -1215,6 +1240,12 @@ mod gate_tests {
             let got = fetch_page(addr, &Who::Any, p, 1000).await.unwrap();
             assert_eq!(got, b"ingresso");
         }
+        // Gli aggiornamenti: pagina e impronta.
+        assert!(fetch_page(addr, &Who::Any, UPDATE_TAG_PATH, 64).await.is_err());
+        *pages.update.lock().unwrap() = vec![b'u'; 60_000];
+        let got = fetch_page(addr, &Who::Any, UPDATE_PATH, 100_000).await.unwrap();
+        let tag = fetch_page(addr, &Who::Any, UPDATE_TAG_PATH, 64).await.unwrap();
+        assert_eq!((got.len(), tag), (60_000, crate::update::store::tag(&got).into_bytes()));
         // Dietro il proxy il relay vero risponde come sempre.
         check_relay(addr, &Who::Plain).await.unwrap();
         // Indirizzi IPv6 della stessa /64 contano come uno; l'elenco dei pari ha anche un

@@ -157,9 +157,12 @@ Sui server propongo quindi *Avvisami soltanto* di default, e il timer per chi lo
    il programma nuovo non si avvia torna quello di prima (non con .deb e .rpm). I documenti dei
    canali e gli ordini di emergenza stanno nel ramo `updates`. `latens emergency` crea il codice
    e firma gli ordini, che `emergency.yml` pubblica.
-3. Manifesto dai relay, canali, attese, impostazioni e scheda Stato.
-4. Installazione automatica e ritorno alla versione precedente, un sistema alla volta: Windows,
-   Linux, poi macOS.
+3. **Scritta** (30/12/2026). I relay leggono GitHub e il sito di Sigstore ogni tre ore circa e servono
+   quello che hanno verificato (`/latens-update`, con un'impronta per non riscaricarlo uguale); gli
+   altri nodi lo chiedono a tre relay a caso ogni sei ore. Impostazioni e riquadro in Stato.
+4. **Scritta** (30/12/2026). Installazione automatica, controllo dopo l'aggiornamento e ritorno alla
+   versione precedente su Windows, macOS, AppImage e programmi copiati a mano. Con .deb e .rpm un
+   timer di sistema, spento finché non lo si attiva; lì il ritorno automatico non c'è.
 5. Prove: aggiornamento vero su GitHub per ogni sistema; al banco, rete che si aggiorna a poco a
    poco, nodi di prova e stabili insieme, versione difettosa che torna indietro; manifesti falsi,
    vecchi o troncati; blocco di emergenza.

@@ -96,6 +96,11 @@ The interface opens in your browser. Files, addresses and figures in these pictu
   node that is also a relay may take up to 4 hours to appear.
 - **Not everything is post-quantum.** File transfers and links to relays use a hybrid key exchange
   (X25519 + ML-KEM-768); the message network and the signatures do not.
+- **Automatic updates mean trusting whoever publishes.** Latens installs only versions that GitHub built
+  from this repository's public code, and never sooner than 24 hours after they are released to everyone.
+  Still, somebody who took over the project's GitHub account could publish a harmful version, and it would
+  be installed unless it is noticed in time. You can turn automatic updates off in *Settings*. Downloading
+  an update shows your IP address to GitHub, as the first download does.
 - **Builds are not signed** with a paid certificate, and the macOS version has not been tested yet.
 
 If your IP address must never appear, hide it before it reaches Latens, for example with a VPN you

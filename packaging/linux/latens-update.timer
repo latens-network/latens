@@ -1,0 +1,10 @@
+[Unit]
+Description=Latens automatic updates (off by default: systemctl enable --now latens-update.timer)
+
+[Timer]
+OnCalendar=*-*-* 00/6:00:00
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

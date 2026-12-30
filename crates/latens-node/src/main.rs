@@ -45,8 +45,14 @@ fn data_dirs(data: Option<PathBuf>) -> Vec<PathBuf> {
 }
 
 /// `latens update`.
-async fn update(data: Option<PathBuf>, check: bool, beta: bool, yes: bool) -> Result<()> {
-    use latens_node::update::{self, fetch::Client, install, Channel};
+async fn update(
+    data: Option<PathBuf>,
+    check: bool,
+    beta: bool,
+    yes: bool,
+    when_due: bool,
+) -> Result<()> {
+    use latens_node::update::{self, fetch::Web, install, store::Updates, Channel};
     let data = match data {
         Some(d) => d,
         None => {
@@ -59,43 +65,66 @@ async fn update(data: Option<PathBuf>, check: bool, beta: bool, yes: bool) -> Re
                 .unwrap_or_default()
         }
     };
-    let client = Client::new(&data)?;
+    // Da solo segue la scelta fatta nelle impostazioni del nodo.
+    let beta = beta
+        || when_due
+            && latens_node::config::Config::load_or_default(&data).is_ok_and(|c| c.beta_updates);
+    let updates = Updates::open(&data);
+    let web = Web::new()?;
     let mine = update::current();
-    // Chi vuole le prove riceve la più recente tra prova e stabile.
-    let mut news = client.news(Channel::Stable).await?;
-    if beta {
-        if let Some(b) = client.news(Channel::Beta).await? {
-            if news.as_ref().is_none_or(|s| b.found.version > s.found.version) {
-                news = Some(b);
+    match web.page(&updates.trust()).await {
+        Ok(page) => {
+            for (channel, e) in updates.absorb(page).await {
+                if beta || channel == Channel::Stable {
+                    bail!(latens_node::tr!("cli.update.not_verified", format!("{e:#}")));
+                }
             }
         }
+        // Senza GitHub vale quello che il nodo ha saputo dai relay.
+        Err(e) if updates.known(Channel::Stable).is_none() => return Err(e),
+        Err(_) => {}
     }
-    let Some(news) = news else {
+    let latest = [Channel::Stable, Channel::Beta]
+        .into_iter()
+        .filter(|c| beta || *c == Channel::Stable)
+        .filter_map(|c| updates.known(c))
+        .max_by_key(|v| v.version);
+    let Some(latest) = latest else {
         println!("{}", latens_node::tr!("cli.update.nothing"));
         return Ok(());
     };
-    let new = news.found.name();
-    if news.found.version <= mine {
+    if latest.version <= mine {
         println!("{}", latens_node::tr!("cli.update.current", update::name(mine)));
         return Ok(());
     }
-    if news.effect.blocked.contains(&news.found.version) {
-        bail!(latens_node::tr!("cli.update.blocked", new));
+    if updates.is_blocked(latest.version) {
+        bail!(latens_node::tr!("cli.update.blocked", latest.name()));
     }
+    if when_due {
+        let now = latens_node::app::now_secs() as i64;
+        match updates.plan(mine, beta) {
+            Some(p) if p.at <= now => {}
+            _ => return Ok(()),
+        }
+    }
+    // A mano si può riprovare anche una versione che qui non aveva funzionato.
+    let found = latest;
+    let new = found.name();
+    let repo = updates.trust().repo;
     println!("{}", latens_node::tr!("cli.update.available", new, update::name(mine)));
-    println!("{}", latens_node::tr!("cli.update.verified", news.trust.repo, news.found.commit));
+    println!("{}", latens_node::tr!("cli.update.verified", repo, found.commit));
     if check {
         return Ok(());
     }
     let kind = install::Kind::detect()?;
     let package = kind
         .package()
-        .and_then(|n| news.found.manifest.packages.iter().find(|p| p.name == n))
+        .and_then(|n| found.manifest.packages.iter().find(|p| p.name == n))
         .with_context(|| latens_node::tr!("cli.update.no_package"))?;
     if kind.needs_admin() {
         bail!(latens_node::tr!("cli.update.need_admin"));
     }
-    if !yes {
+    if !yes && !when_due {
         println!("{}", latens_node::tr!("cli.update.confirm"));
         let mut line = String::new();
         // Fine dell'input (nessuno davanti al terminale): non è un sì.
@@ -105,7 +134,7 @@ async fn update(data: Option<PathBuf>, check: bool, beta: bool, yes: bool) -> Re
     }
     println!("{}", latens_node::tr!("cli.update.downloading", package.name, package.size.div_ceil(1_000_000)));
     let tmp = tempfile::tempdir()?;
-    let file = client.package(&news, package, tmp.path()).await?;
+    let file = web.package(&repo, &new, package, tmp.path()).await?;
     install::install(&kind, &file, &new).with_context(|| latens_node::tr!("cli.update.failed"))?;
     println!("{}", latens_node::tr!("cli.update.done", new));
     // I pacchetti .deb e .rpm fanno ripartire da soli il servizio.
@@ -409,6 +438,9 @@ enum Cmd {
         /// Installa senza chiedere conferma
         #[arg(long, short = 'y')]
         yes: bool,
+        /// Installa solo se è passata l'attesa prevista, senza chiedere (per il timer dei server)
+        #[arg(long)]
+        when_due: bool,
     },
     /// Codice di emergenza degli aggiornamenti: per chi pubblica Latens
     #[command(subcommand)]
@@ -1134,7 +1166,8 @@ async fn main() -> Result<()> {
             check,
             beta,
             yes,
-        } => update(data, check, beta, yes).await?,
+            when_due,
+        } => update(data, check, beta, yes, when_due).await?,
         Cmd::Emergency(what) => emergency(what)?,
         Cmd::Open { data } => {
             let url = data_dirs(data)

@@ -8,6 +8,7 @@
 pub mod fetch;
 pub mod install;
 pub mod orders;
+pub mod store;
 
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};

@@ -76,6 +76,10 @@ pub struct Config {
     /// Campionamento dalla rete: inizio e fine di qualche release, per riconoscere quelle
     /// cifrate anche se chi pubblica non lo dichiara. Solo in memoria.
     pub sample_network: bool,
+    /// Installa da sé le versioni nuove; `None` = non scelto (sì sui computer, no sui server).
+    pub auto_update: Option<bool>,
+    /// Riceve anche le versioni di prova.
+    pub beta_updates: bool,
 }
 
 /// Un ente che firma liste di hash.
@@ -130,6 +134,8 @@ impl Default for Config {
             disabled_lists: Vec::new(),
             list_issuers: Vec::new(),
             sample_network: true,
+            auto_update: None,
+            beta_updates: false,
         }
     }
 }

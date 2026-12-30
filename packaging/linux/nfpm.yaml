@@ -21,6 +21,10 @@ contents:
       mode: 0755
   - src: packaging/linux/latens.service
     dst: /usr/lib/systemd/system/latens.service
+  - src: packaging/linux/latens-update.service
+    dst: /usr/lib/systemd/system/latens-update.service
+  - src: packaging/linux/latens-update.timer
+    dst: /usr/lib/systemd/system/latens-update.timer
   - src: packaging/linux/latens.desktop
     dst: /usr/share/applications/latens.desktop
   - src: packaging/latens.png

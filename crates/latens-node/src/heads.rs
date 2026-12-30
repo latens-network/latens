@@ -36,6 +36,22 @@ pub const HEAD_GROUPS: u16 = 64;
 /// Caselle per record e record per gruppo: 64 × 8 = 512 pubblicatori per gruppo, 32.768 in tutto.
 pub const HEAD_SLOTS: u16 = 64;
 
+/// Campo `ext`: la versione davvero in uso, quando `app_version` dice l'ultima stabile (nodi con
+/// una versione di prova). Tre numeri da 16 bit.
+pub const HEAD_EXT_VERSION: u16 = 3;
+/// Campo `ext`: una versione che su questo nodo non ha funzionato. Stesso formato.
+pub const HEAD_EXT_FAILED: u16 = 4;
+
+pub fn version_bytes(v: (u16, u16, u16)) -> Vec<u8> {
+    [v.0, v.1, v.2].iter().flat_map(|n| n.to_le_bytes()).collect()
+}
+
+pub fn version_in(ext: &[(u16, Vec<u8>)], field: u16) -> Option<(u16, u16, u16)> {
+    let b = &ext.iter().find(|(k, _)| *k == field)?.1;
+    let n = |i: usize| Some(u16::from_le_bytes([*b.get(i)?, *b.get(i + 1)?]));
+    Some((n(0)?, n(2)?, n(4)?))
+}
+
 /// Campo `ext` della testa con la chiave pubblica della casella postale (32 byte).
 pub const HEAD_EXT_INBOX: u16 = 2;
 
@@ -112,6 +128,7 @@ impl Head {
             time,
             online,
             Vec::new(),
+            app_version(),
         )
     }
 
@@ -124,6 +141,7 @@ impl Head {
         time: u64,
         online: bool,
         ext: Vec<(u16, Vec<u8>)>,
+        app_version: (u16, u16, u16),
     ) -> Self {
         let mut h = Head {
             version: HEAD_VERSION,
@@ -135,7 +153,7 @@ impl Head {
             time,
             online,
             full_catalog: false,
-            app_version: app_version(),
+            app_version,
             ext,
             signature: Vec::new(),
         };

@@ -107,8 +107,10 @@ They apply as soon as you save, also to transfers already under way. They do not
 
 ## Update, stop, remove
 
-- **Update:** there are no automatic updates. Repeat the [installation](#install): settings and identities
-  are kept, and the service restarts by itself. The interface tells you when a new version is around.
+- **Update:** `sudo latens update`. It checks that GitHub built the new version from the public code, installs
+  it and restarts the service; settings and identities are kept. The interface tells you when there is one.
+- **Automatic updates** are off on servers. To turn them on: `sudo systemctl enable --now latens-update.timer`.
+  A new version is installed between one and three days after it is released to everyone.
 - **Log:** `sudo journalctl -u latens -n 50`
 - **Stop:** `sudo systemctl disable --now latens`
 - **Remove:** `sudo apt remove latens`. The data stays in `/var/lib/latens`; deleting that folder also deletes
