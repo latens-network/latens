@@ -259,6 +259,35 @@ async fn una_mappa_falsa_non_blocca() {
     source.abort();
 }
 
+/// Gli aggiornamenti della mappa possono perdersi (il percorso anonimo passava da un nodo spento):
+/// chi scarica prova lo stesso, e non resta fermo accanto a chi ha già tutto.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn una_mappa_rimasta_indietro_non_blocca() {
+    let n = net().await;
+    let (bytes, size) = content();
+    let src = MemStore::new();
+    let hash = src.add_bytes(bytes.clone()).await.unwrap().hash;
+    let kind = ContentKind::File;
+    let source = n.serve(&src, hash, size, kind.clone(), None);
+    let a = n.peer("a");
+    n.give(&a, hash, size, PIECES / 2..PIECES).await;
+    source.abort();
+    let _ = tokio::time::timeout(
+        Duration::from_secs(3),
+        n.fetch(&a, hash, kind.clone(), true, None),
+    )
+    .await;
+    assert!(a.progress.map().is_some());
+    // La mappa è ferma a metà file, ma i pezzi ci sono tutti.
+    let _stale = n.serve(&src, hash, size, kind.clone(), Some(a.progress.clone()));
+    let v = n.peer("v");
+    tokio::time::timeout(Duration::from_secs(60), n.fetch(&v, hash, kind, true, None))
+        .await
+        .expect("bloccato")
+        .unwrap();
+    assert!(whole(&v, hash).await == bytes);
+}
+
 /// Una cartella: i pezzi hanno lo stesso numero per tutti, qualunque file sia già completo.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn cartella_tra_chi_scarica() {
