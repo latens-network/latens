@@ -1,6 +1,6 @@
 # Progetto: chi scarica fornisce anche
 
-Stato: **da discutere** (30 dicembre 2026). Nessun codice scritto. Destinato alla 0.5.0.
+Stato: **approvato il 30/12/2026**, in due versioni (sezione 9). Nessun codice scritto.
 
 ## 1. Cosa cambia
 
@@ -81,9 +81,15 @@ chiede, come durante il download.
 
 Con gli aggiornamenti automatici molti riceverebbero questa funzione senza averla scelta. Quindi:
 
-- vale **solo per i download cominciati dopo** l'aggiornamento;
-- alla prima apertura compare un riquadro che spiega cosa cambia, con *Va bene* e *Disattiva*. Finché
-  non si risponde **non si fornisce niente**. Chi installa Latens da zero lo vede al primo avvio.
+- vale **solo per i download cominciati dopo** aver accettato;
+- alla prima apertura dell'interfaccia compaiono le **novità della versione**, con due pulsanti:
+  - *Accetta tutto*: valgono le impostazioni predefinite;
+  - *Vai a Impostazioni*: si apre la scheda con le voci nuove in evidenza, e vale ciò che si salva;
+- finché non si sceglie, **le funzioni nuove restano spente** e Latens si comporta come prima. Le
+  correzioni di difetti valgono subito. Su un server a cui nessuno apre l'interfaccia restano spente.
+
+Il riquadro serve anche alle versioni future: ogni funzione che cambia cosa Latens fa per conto
+dell'utente passa da qui. Chi installa da zero vede la stessa scelta al primo avvio.
 
 ## 4. Lo spazio sul disco: un difetto da correggere
 
@@ -133,22 +139,27 @@ banco, con 50 nodi e 2 ore per prova:
 solo registro alla volta. La prova di lavoro (alcuni minuti di calcolo) si fa in anticipo, a bassa
 priorità.
 
-## 8. Fasi
+## 8. Deciso (30/12/2026)
 
-1. **Misura** del costo degli pseudonimi.
-2. **Pezzi:** ordine per rarità, mappe, offerte parziali. Prove: 1 fonte lenta e 10 che scaricano, con e
-   senza; la fonte che si spegne quando ha dato in tutto poco più di una copia; mappe false; nodi
-   vecchi e nuovi insieme.
-3. **Spazio:** spostamento invece della copia, pulizia di quelle vecchie.
-4. **Dopo il download:** secondo pseudonimo, attesa, scadenza, riquadro di scelta.
-5. **File delicati** e testi in 12 lingue, README, modello delle minacce.
+- Riquadro delle novità con *Accetta tutto* e *Vai a Impostazioni*; prima della scelta non cambia niente.
+- Pseudonimo dei download nuovo ogni mese, al massimo 3 per nodo, se la misura lo permette.
+- La sopravvivenza delle release ha la precedenza: alla scadenza i file rari passano allo pseudonimo di
+  quel momento.
 
-La fase 2 dà già la gran parte del vantaggio e non tocca il catalogo: potrebbe uscire da sola.
+## 9. Due versioni
 
-## 9. Da decidere
+**0.5.0 — scambio mentre si scarica**
 
-1. **Finché non si risponde al riquadro, non si fornisce niente:** va bene?
-2. **Pseudonimi dei download:** cambio ogni mese, al massimo 3?
-3. **File rari alla scadenza:** passano al nuovo pseudonimo (sopravvivono) o escono dal catalogo
-   (più riservato)?
-4. **Una versione o due:** tutto nella 0.5.0, oppure prima i pezzi (0.5.0) e poi il resto (0.6.0)?
+1. Pezzi: ordine per rarità, mappe, offerte parziali, anche da download fermi.
+2. Riquadro delle novità e interruttore *Condividi quello che scarico*.
+3. "3 complete + 5 parziali" in Download; README e modello delle minacce.
+4. Prove: 1 fonte lenta e 10 che scaricano, con e senza; la fonte che si spegne quando ha dato in tutto
+   poco più di una copia; mappe false; nodi vecchi e nuovi insieme.
+
+**0.6.0 — il file resta disponibile dopo**
+
+1. Misura del costo degli pseudonimi.
+2. Il file finito resta in condivisione ed entra nel catalogo: secondo pseudonimo, attesa, scadenza.
+3. Spazio: spostamento invece della copia, pulizia di quelle vecchie.
+4. *Dipendono da te* e avviso per i file spariti.
+5. README e modello delle minacce, di nuovo: i download compaiono nel catalogo.
