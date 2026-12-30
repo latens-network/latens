@@ -91,7 +91,7 @@ try:
         print("OK  " if fine else "FALLITO", f"il primo finisce in {took:.0f} s, {took/copy:.1f} copie", flush=True); good &= fine
         source.stop(); print(f"fonte spenta dopo {time.time()-t:.0f} s", {n.i: dl(n) for n in new + [old]}, flush=True)
         good &= wait("finiscono anche gli altri due", lambda s: all(map(done, s.values())), dl, new, 900)
-        for n in new:
+        for n in new if good else []:
             got = hashlib.sha256(open(os.path.join(n.data, "scaricati", "prova.bin"), "rb").read()).hexdigest()
             if got != want: print("FALLITO: file diverso sul nodo", n.i); good = False
         v = dl(old); print("OK  " if v and not done(v) else "FALLITO", "il nodo di prima resta in attesa", v); good &= bool(v) and not done(v)

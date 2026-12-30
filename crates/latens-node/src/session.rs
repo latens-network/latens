@@ -85,6 +85,10 @@ const PARTIAL_IDLE: Duration = Duration::from_secs(70);
 const PARTIAL_MISSES: usize = 3;
 /// Ogni quanto si cercano altre persone che scaricano la stessa cosa.
 const PARTIAL_ASK_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Dopo quanto, se compare qualcuno di nuovo.
+const PARTIAL_ASK_AGAIN: Duration = Duration::from_secs(60);
+/// Quante persone nuove possono farci chiedere di nuovo, in un download.
+const MAX_OTHERS: usize = 256;
 /// Con meno pezzi mancanti di così non si cerca nessuno: si finisce prima.
 const PARTIAL_MIN_MISSING: usize = 8;
 /// Quanto il richiedente aspetta che il fornitore annunci il relay successivo.
@@ -215,6 +219,7 @@ impl Provider {
         let Some(p) = &self.partial else {
             return true;
         };
+        p.note_other(req.session);
         let ready = || p.map().is_some() && !self.slots.full();
         if ready() {
             return true;
@@ -776,6 +781,9 @@ pub struct Progress {
     ours: Mutex<HashSet<SessionId>>,
     /// Richieste a cui stiamo già rispondendo: chi scarica le ripete, e basta un collegamento.
     serving: Mutex<HashSet<SessionId>>,
+    /// Altri che scaricano la stessa cosa: richieste già viste, e se ce n'è una nuova.
+    others: Mutex<HashSet<SessionId>>,
+    new_other: std::sync::atomic::AtomicBool,
 }
 
 impl Progress {
@@ -784,6 +792,14 @@ impl Progress {
         let pieces = self.pieces.lock().unwrap().clone()?;
         let map = pieces.lock().unwrap().map();
         map
+    }
+
+    /// Qualcun altro scarica la stessa cosa: se non lo sapevamo, conviene chiedere anche a lui.
+    fn note_other(&self, s: SessionId) {
+        let mut seen = self.others.lock().unwrap();
+        if seen.len() < MAX_OTHERS && seen.insert(s) {
+            self.new_other.store(true, Ordering::Relaxed);
+        }
     }
 
     fn is_ours(&self, s: &SessionId) -> bool {
@@ -1005,7 +1021,8 @@ pub async fn fetch(
         let mut idle_since = Instant::now();
         // Richieste rivolte a chi sta scaricando la stessa cosa.
         let extra: Arc<Mutex<Option<u16>>> = Arc::default();
-        let mut ask_partial = Instant::now()
+        let mut last_ask = Instant::now();
+        let mut ask_partial = last_ask
             + if slot.is_some() {
                 PARTIAL_ASK_EVERY
             } else {
@@ -1030,6 +1047,11 @@ pub async fn fetch(
             let active = workers.len() + pending.len() - waiting;
             let partial = progress.partial_sources.load(Ordering::Relaxed);
             let complete_sources = workers.len().saturating_sub(partial);
+            if last_ask.elapsed() >= PARTIAL_ASK_AGAIN
+                && progress.new_other.swap(false, Ordering::Relaxed)
+            {
+                ask_partial = last_ask;
+            }
             if opts.partial
                 && ask_partial <= Instant::now()
                 && workers.len() < opts.max_sources
@@ -1037,7 +1059,8 @@ pub async fn fetch(
                     .get()
                     .is_some_and(|q| q.lock().unwrap().missing() >= PARTIAL_MIN_MISSING)
             {
-                ask_partial = Instant::now() + PARTIAL_ASK_EVERY;
+                last_ask = Instant::now();
+                ask_partial = last_ask + PARTIAL_ASK_EVERY;
                 let req = Request {
                     // Senza fonti complete si torna a cercare anche quelle.
                     version: if complete_sources > 0 {

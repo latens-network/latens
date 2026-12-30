@@ -1528,6 +1528,9 @@ impl VeilidControl {
         // Al primo giro si leggono solo le caselle che esistono in rete, non tutte e 64.
         let mut next: Vec<u32> = self.newer_subkeys(&key, &mut handled).await;
         let mut given: Option<Vec<u8>> = None;
+        // Quelle di cui questo nodo tiene già una copia non risultano nuove: in una rete piccola
+        // sono quasi tutte, e chi comincia adesso non vedrebbe le richieste in attesa.
+        let mut held = self.held_subkeys(&key).await;
         loop {
             // Nessuno serve più file di questo gruppo: si smette di osservare.
             let (alive, buckets) = {
@@ -1550,7 +1553,7 @@ impl VeilidControl {
                 return;
             }
             // Il valore allegato alla notifica (prima casella cambiata) non va riletto.
-            let mut found: Vec<Vec<u8>> = Vec::new();
+            let mut found: Vec<Vec<u8>> = std::mem::take(&mut held);
             if let Some(data) = given.take() {
                 ops::add("dht_watch_value", data.len());
                 found.push(data);
@@ -1652,6 +1655,27 @@ impl VeilidControl {
                 }
             }
         }
+    }
+
+    /// Contenuto delle caselle di cui il nodo tiene già una copia. Non usa la rete.
+    async fn held_subkeys(&self, key: &RecordKey) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        let Ok(report) = self
+            .rc
+            .inspect_dht_record(key.clone(), None, DHTReportScope::Local)
+            .await
+        else {
+            return out;
+        };
+        for (sk, seq) in report.subkeys().iter().zip(report.local_seqs()) {
+            if seq.to_option().is_none() {
+                continue;
+            }
+            if let Ok(Some(v)) = self.rc.get_dht_value(key.clone(), sk, false).await {
+                out.push(v.data().to_vec());
+            }
+        }
+        out
     }
 
     /// Caselle di una tabella delle richieste con una versione in rete più nuova della copia
