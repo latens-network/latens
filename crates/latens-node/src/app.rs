@@ -3,6 +3,7 @@
 
 pub mod feed_sync;
 pub mod lists_sync;
+mod extra;
 pub mod partials;
 pub mod review;
 pub mod sampling;
@@ -590,6 +591,7 @@ impl App {
         tokio::spawn(app.clone().sampling_loop());
         tokio::spawn(app.clone().update_loop());
         tokio::spawn(app.clone().partials_loop());
+        app.start_extra();
         Ok(app)
     }
 
