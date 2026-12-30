@@ -1,5 +1,13 @@
 Latens è sperimentale: la rete è appena nata. / Latens is experimental: the network has just been born.
 
+**0.4.0 — compatible with 0.3.x.** Nodes can be updated one at a time. This version still has to be installed by hand; from now on Latens can update itself.
+
+- **Automatic updates.** Latens learns about a new version from the relays, checks that GitHub built it from the public code of this project, and installs it between one and three days after it is released to everyone, when no transfers are in progress. The Status tab says when, with *Update now* and *Postpone by a day*. On by default on computers, off on servers; you can change it in Settings.
+- **If a new version does not work on your computer, the previous one comes back by itself** (not with `.deb` and `.rpm` packages).
+- **`latens update`** does the same from the terminal: on servers, `sudo latens update`. With `.deb` and `.rpm` packages, `sudo systemctl enable --now latens-update.timer` makes it automatic.
+- **Test versions first.** Every version comes out as a test version, received only by those who ask for it in Settings, and is released to everyone after at least 7 days. Nodes that publish something and use a test version say so to the others.
+- **What this asks you to trust** is written in the [weaknesses](https://github.com/latens-network/latens#weaknesses): somebody who took over the project's GitHub account could publish a harmful version. A signed emergency order can block it, and automatic updates can be turned off.
+
 **0.3.2 — compatible with 0.3.0 and 0.3.1: update recommended.** Nodes can be updated one at a time.
 
 - **Joining the network no longer depends on a few nodes.** Every node that can be reached from outside now helps new nodes to join, by itself and with no setting, even without IPv6, behind a router with the ports open, or with an address that changes now and then. Each node tests these entry nodes itself and remembers the ones that answer; long-standing ones come first, so a wave of fake nodes cannot surround a newcomer. The Status tab says whether your node is one of them.

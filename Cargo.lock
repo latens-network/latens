@@ -3480,7 +3480,7 @@ dependencies = [
 
 [[package]]
 name = "latens"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "argon2",
  "blake3",
@@ -3491,7 +3491,7 @@ dependencies = [
 
 [[package]]
 name = "latens-node"
-version = "0.3.2"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "axum",
