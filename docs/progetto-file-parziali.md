@@ -1,6 +1,6 @@
 # Progetto: chi scarica fornisce anche
 
-Stato: **approvato il 30/12/2026**, in due versioni (sezione 9). La 0.5.0 è scritta nel ramo `prossima`.
+Stato: **approvato il 30/12/2026**, in due versioni (sezione 9). La 0.5.0 è scritta e provata nel ramo `prossima` (30/12/2026).
 
 ## 1. Cosa cambia
 
