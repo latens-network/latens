@@ -37,12 +37,15 @@ pub struct Trust {
     pub emergency_key: Option<[u8; 32]>,
 }
 
+/// Chiave pubblica del codice di emergenza (30/12/2026). Le 24 parole stanno solo su carta.
+const EMERGENCY_KEY: &str = "937a374eaf909f062436487e31c979125342d6c31b5252289e5c1b98b036dabe";
+
 impl Default for Trust {
     fn default() -> Self {
         Trust {
             repo: "latens-network/latens".into(),
             repo_id: "1493102838".into(),
-            emergency_key: None,
+            emergency_key: orders::unhex(EMERGENCY_KEY),
         }
     }
 }
@@ -326,6 +329,13 @@ mod tests {
 
     fn run(d: &Document, c: Channel) -> Result<Verified> {
         verify_document(d, c, &Trust::default(), fake)
+    }
+
+    #[test]
+    fn chiave_di_emergenza_valida() {
+        let key = Trust::default().emergency_key.expect("64 cifre esadecimali");
+        let key = ed25519_dalek::VerifyingKey::from_bytes(&key).unwrap();
+        assert!(!key.is_weak());
     }
 
     #[test]

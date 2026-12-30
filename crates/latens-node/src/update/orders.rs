@@ -167,7 +167,7 @@ pub fn hex(b: &[u8]) -> String {
     b.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex<const N: usize>(s: &str) -> Option<[u8; N]> {
+pub fn unhex<const N: usize>(s: &str) -> Option<[u8; N]> {
     if s.len() != 2 * N || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
@@ -234,7 +234,11 @@ mod tests {
         let (_, e2) = merge(&base(&k), &mut known, vec![]);
         assert_eq!(e, e2);
         // Senza chiave nel programma non vale nessun ordine.
-        let (_, e3) = merge(&Trust::default(), &mut known.clone(), vec![]);
+        let none = Trust {
+            emergency_key: None,
+            ..Trust::default()
+        };
+        let (_, e3) = merge(&none, &mut known.clone(), vec![]);
         assert_eq!(e3, Effect::default());
         assert!(Order::sign(&k, 1, "block", "0.4").is_err());
         assert!(Order::sign(&k, 1, "repo", "a/b/c#1").is_err());

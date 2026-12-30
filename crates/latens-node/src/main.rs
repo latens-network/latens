@@ -170,6 +170,7 @@ fn emergency(what: Emergency) -> Result<()> {
             );
             return Ok(());
         }
+        Emergency::Check => ("check", String::new()),
         Emergency::Block { version } => ("block", version),
         Emergency::Hurry { version } => ("hurry", version),
         Emergency::Repo { repository } => ("repo", repository),
@@ -183,6 +184,11 @@ fn emergency(what: Emergency) -> Result<()> {
         }
     }
     let key = key_from_words(&words).with_context(|| latens_node::tr!("cli.update.bad_words"))?;
+    if order == "check" {
+        let public = hex(&key.verifying_key().to_bytes());
+        println!("{}", latens_node::tr!("cli.update.public_key", public));
+        return Ok(());
+    }
     let order = Order::sign(&key, latens_node::app::now_secs(), order, &value)?;
     println!("{}\n", latens_node::tr!("cli.update.order_ready"));
     println!("{}", serde_json::to_string(&order)?);
@@ -412,6 +418,8 @@ struct NetOpts {
 enum Emergency {
     /// Crea un codice nuovo: 24 parole da scrivere su carta, e la chiave pubblica
     New,
+    /// Ricontrolla il foglio: dalle 24 parole mostra la chiave pubblica
+    Check,
     /// Blocca una versione, es. 0.4.1
     Block { version: String },
     /// Correzione urgente: riduce l'attesa per questa versione
