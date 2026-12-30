@@ -85,6 +85,12 @@ fn sostituito_mentre_gira() {
         ask(&data, "GET", "/api/status").is_some_and(|r| r.0 == 200)
     });
     let before = latens_node::web::saved_address(&data);
+    // `latens update` senza `--data` deve trovare questo nodo dai suoi argomenti.
+    #[cfg(target_os = "linux")]
+    assert_eq!(
+        latens_node::update::install::running_data(&inst.canonicalize().unwrap()),
+        Some(data.clone())
+    );
 
     install(
         &Kind::Files(inst.clone()),

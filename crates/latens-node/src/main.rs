@@ -57,11 +57,13 @@ async fn update(
         Some(d) => d,
         None => {
             let dirs = data_dirs(None);
-            dirs.iter()
-                .find(|d| install::is_running(d))
-                .or_else(|| dirs.iter().find(|d| d.is_dir()))
-                .or(dirs.last())
-                .cloned()
+            let here = std::env::current_exe().and_then(std::fs::canonicalize);
+            // Prima il nodo acceso con questo stesso programma, dovunque tenga i dati.
+            here.ok()
+                .and_then(|e| install::running_data(e.parent()?))
+                .or_else(|| dirs.iter().find(|d| install::is_running(d)).cloned())
+                .or_else(|| dirs.iter().find(|d| d.is_dir()).cloned())
+                .or(dirs.last().cloned())
                 .unwrap_or_default()
         }
     };

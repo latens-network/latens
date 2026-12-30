@@ -464,7 +464,7 @@
  "gui.st.reputation_none": "nessuno pseudonimo ancora",
  "gui.st.reputation_v": "{0} pseudonimi incontrati, {1} segnalati, {2} sospetti (solo su questo computer)",
  "gui.st.shares": "File condivisi",
- "gui.st.shares_v2": "{0} ({1} nel catalogo della rete, file e cartelle)",
+ "gui.st.shares_v2": "{0} file ({1} voci nel catalogo della rete: ogni cartella conta come una voce in più)",
  "gui.st.size": "Dimensione della rete",
  "gui.st.size_v": "circa {0} nodi nella rete dei messaggi; {1} utenti che condividono, accesi ora; {2} release scaricabili, {3} in tutto",
  "gui.st.tokens": "Gettoni di contributo",

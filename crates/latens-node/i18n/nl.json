@@ -464,7 +464,7 @@
  "gui.st.reputation_none": "nog geen pseudoniemen",
  "gui.st.reputation_v": "{0} pseudoniemen gezien, {1} gemeld, {2} verdacht (alleen op deze computer)",
  "gui.st.shares": "Gedeelde bestanden",
- "gui.st.shares_v2": "{0} ({1} in de netwerkcatalogus, bestanden en mappen)",
+ "gui.st.shares_v2": "{0} bestanden ({1} items in de netwerkcatalogus: elke map telt als een extra item)",
  "gui.st.size": "Netwerkgrootte",
  "gui.st.size_v": "ongeveer {0} knooppunten in het berichtennetwerk; {1} publicerende partijen online; {2} releases beschikbaar, {3} in totaal",
  "gui.st.tokens": "Bijdragetokens",

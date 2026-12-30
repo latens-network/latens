@@ -464,7 +464,7 @@
  "gui.st.reputation_none": "noch keine Pseudonyme",
  "gui.st.reputation_v": "{0} Pseudonyme gesehen, {1} gemeldet, {2} verdächtig (nur auf diesem Computer)",
  "gui.st.shares": "Freigegebene Dateien",
- "gui.st.shares_v2": "{0} ({1} im Netzkatalog, Dateien und Ordner)",
+ "gui.st.shares_v2": "{0} Dateien ({1} Einträge im Netzkatalog: Jeder Ordner zählt als weiterer Eintrag)",
  "gui.st.size": "Netzgröße",
  "gui.st.size_v": "etwa {0} Knoten im Nachrichtennetz; {1} Herausgeber online; {2} Releases verfügbar, insgesamt {3}",
  "gui.st.tokens": "Beitrags-Token",

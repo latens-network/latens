@@ -464,7 +464,7 @@
  "gui.st.reputation_none": "尚无化名",
  "gui.st.reputation_v": "已见 {0} 个化名，{1} 个已举报，{2} 个可疑（仅限这台电脑）",
  "gui.st.shares": "共享文件",
- "gui.st.shares_v2": "{0}（网络目录中 {1} 项，文件和文件夹）",
+ "gui.st.shares_v2": "{0} 个文件（网络目录中 {1} 项：每个文件夹另算一项）",
  "gui.st.size": "网络规模",
  "gui.st.size_v": "消息网络中约 {0} 个节点；{1} 个发布者在线；{2} 个可下载的发布项，共 {3}",
  "gui.st.tokens": "贡献令牌",

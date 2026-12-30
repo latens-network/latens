@@ -464,7 +464,7 @@
  "gui.st.reputation_none": "nenhum pseudônimo ainda",
  "gui.st.reputation_v": "{0} pseudônimos vistos, {1} denunciados, {2} suspeitos (apenas neste computador)",
  "gui.st.shares": "Arquivos compartilhados",
- "gui.st.shares_v2": "{0} ({1} no catálogo da rede, ficheiros e pastas)",
+ "gui.st.shares_v2": "{0} ficheiros ({1} entradas no catálogo da rede: cada pasta conta como mais uma entrada)",
  "gui.st.size": "Tamanho da rede",
  "gui.st.size_v": "cerca de {0} nós na rede de mensagens; {1} publicadores ligados; {2} releases disponíveis, {3} no total",
  "gui.st.tokens": "Tokens de contribuição",

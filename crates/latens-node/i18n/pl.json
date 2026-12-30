@@ -464,7 +464,7 @@
  "gui.st.reputation_none": "jeszcze brak pseudonimów",
  "gui.st.reputation_v": "{0} widzianych pseudonimów, {1} zgłoszonych, {2} podejrzanych (tylko na tym komputerze)",
  "gui.st.shares": "Udostępnione pliki",
- "gui.st.shares_v2": "{0} ({1} w katalogu sieci, pliki i foldery)",
+ "gui.st.shares_v2": "{0} plików ({1} pozycji w katalogu sieci: każdy folder liczy się jako dodatkowa pozycja)",
  "gui.st.size": "Rozmiar sieci",
  "gui.st.size_v": "około {0} węzłów w sieci wiadomości; {1} publikujących online; {2} wydań dostępnych, łącznie {3}",
  "gui.st.tokens": "Żetony wkładu",

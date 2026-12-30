@@ -1,0 +1,154 @@
+# Progetto: chi scarica fornisce anche
+
+Stato: **da discutere** (30 dicembre 2026). Nessun codice scritto. Destinato alla 0.5.0.
+
+## 1. Cosa cambia
+
+Oggi in Latens fornisce solo chi condivide una cartella. Chi scarica prende e basta: se la fonte si
+spegne a metà, tutti restano fermi, anche se insieme avrebbero tutti i pezzi.
+
+Dopo:
+
+1. **mentre scarichi**, offri agli altri i pezzi che hai già;
+2. **a download finito**, quel file resta in condivisione. Solo quel file, mai la cartella.
+
+Attivo di default, con un interruttore in Impostazioni: *Condividi quello che scarico*.
+
+## 2. Mentre si scarica
+
+**Come ci si trova.** Chi scarica un file pubblica già una richiesta che può leggere solo chi ne
+conosce l'hash. Basta che anche gli altri che lo stanno scaricando ascoltino quelle richieste e
+rispondano. Niente entra nel catalogo e non serve nessuno pseudonimo.
+
+**Cosa ci si dice.** Una nuova offerta, *parziale*, con la mappa dei pezzi disponibili: 1 bit ogni
+4 MiB, cioè circa 1,3 KB per un file da 40 GB. Mentre il trasferimento è aperto chi fornisce manda la
+mappa aggiornata ogni 30 secondi.
+
+**Compatibilità.** È un messaggio nuovo: i nodi vecchi non lo riconoscono, rispondono "occupato"
+e continuano a usare solo le fonti complete. Non serve aggiornare tutti insieme.
+
+**Tre modifiche necessarie allo scaricamento:**
+
+| Oggi | Perché non basta | Dopo |
+|---|---|---|
+| I pezzi si prendono in ordine, dal primo all'ultimo | Tutti avrebbero gli stessi pezzi e niente da scambiarsi | Prima i pezzi più rari tra le fonti collegate, a caso tra quelli pari |
+| Ogni fonte ha tutto | Una fonte parziale no | A ognuna si chiedono solo i pezzi che ha |
+| Un pezzo non ricevuto fa chiudere la fonte | Una mappa può essere vecchia | Quel pezzo si toglie dalla mappa; dopo 3 errori si chiude |
+
+Ogni pezzo è già controllato con il suo hash all'arrivo: **una fonte parziale non può passare dati
+falsi**, può solo far perdere tempo. Per questo le fonti parziali occupano al massimo metà dei posti,
+finché ci sono fonti complete.
+
+**Vale anche per chi è fermo.** Un download "in attesa di fonti" continua a offrire i suoi pezzi: due
+persone con metà diverse si completano a vicenda, anche se la fonte originale non torna più.
+
+Restano fuori i file privati (quelli con la chiave).
+
+## 3. A download finito
+
+La release entra nel catalogo, così sopravvive anche se chi l'ha pubblicata sparisce, e il numero di
+fonti nella ricerca resta vero.
+
+**Con un secondo pseudonimo**, usato solo per i download, che cambia ogni mese. Quello principale resta
+per ciò che pubblichi tu. Se qualcuno collega a te lo pseudonimo di un mese, non vede gli altri.
+
+**Quanti ne restano.** Ripubblicare gli stessi file con uno pseudonimo nuovo lo collegherebbe a quello
+vecchio: l'elenco sarebbe identico. Quindi ogni pseudonimo tiene i suoi file e invecchia con loro. Ma
+ognuno costa traffico a tutta la rete, per cui se ne tengono **al massimo 3**. Quando il più vecchio
+scade:
+
+- i file che hanno almeno altre due fonti complete escono dal catalogo;
+- quelli rari passano allo pseudonimo di quel momento, uno per volta e in giorni diversi. È una piccola
+  perdita di riservatezza, in cambio della sopravvivenza del file.
+
+**Quando compare.** Non subito: a un momento a caso tra 6 e 24 ore dopo la fine. L'ora in cui un file
+compare nel catalogo non deve dire quando l'hai scaricato. Nel frattempo lo fornisci già a chi lo
+chiede, come durante il download.
+
+### Cosa protegge davvero, e cosa no
+
+- Gli pseudonimi di uno stesso nodo **si accendono e si spengono insieme**. Chi osserva la rete per
+  settimane può sospettare che siano della stessa persona. Gli intervalli di due ore già in uso
+  confondono, non cancellano.
+- Il README oggi dice che i download **non** compaiono nel catalogo. Non sarà più vero con questa
+  funzione attiva: va riscritto, tra i punti deboli.
+- Un relay ostile può già oggi scoprire chi scarica un file, offrendolo. Diventa più facile, perché
+  non deve più avere il file intero.
+- Fornire un file è diverso dallo scaricarlo anche per la legge di molti Paesi. L'interruttore deve
+  dirlo in modo neutro: "gli altri potranno scaricarlo da te".
+
+### Chi aggiorna
+
+Con gli aggiornamenti automatici molti riceverebbero questa funzione senza averla scelta. Quindi:
+
+- vale **solo per i download cominciati dopo** l'aggiornamento;
+- alla prima apertura compare un riquadro che spiega cosa cambia, con *Va bene* e *Disattiva*. Finché
+  non si risponde **non si fornisce niente**. Chi installa Latens da zero lo vede al primo avvio.
+
+## 4. Lo spazio sul disco: un difetto da correggere
+
+Guardando il codice è venuto fuori che oggi **ogni file scaricato occupa il doppio**: resta nella
+cartella dati di Latens e viene copiato in quella dei download. La prima copia non si cancella mai,
+nemmeno con "Rimuovi".
+
+Si risolve insieme: a download finito il file si **sposta** nella cartella dei download e da lì si
+fornisce, come già succede per le cartelle condivise. All'aggiornamento si liberano le copie dei
+download vecchi già completati, dopo aver controllato che il file esista.
+
+Se cambi o cancelli il file, smetti di fornirlo.
+
+## 5. I file delicati
+
+In **Condivisi**, un riquadro *Dipendono da te*: i file di cui sei l'unica fonte completa conosciuta,
+con da quanto tempo. Si calcola dal catalogo che hai già, senza traffico.
+
+Se uno di questi sparisce dal disco:
+
+> Eri l'unica fonte completa di **nome del file** e circa 10 download sono rimasti a metà.
+> Puoi rimetterlo in condivisione?
+
+- Non compare se il file è stato solo rinominato o spostato in un'altra cartella condivisa: si
+  riconosce dall'hash.
+- "Circa 10" sono le richieste servite nelle ultime 24 ore e non completate da te. Può contare due
+  volte chi ha riprovato. Se è zero, la frase si ferma prima.
+- Prima di togliere una condivisione dall'interfaccia, lo stesso avviso come conferma.
+
+## 6. Cosa si vede
+
+- **Ricerca:** solo le fonti complete, come oggi.
+- **Download:** "3 complete + 5 parziali".
+- **Download completati:** un segno *in condivisione*, con la possibilità di toglierlo per quel file.
+- **Impostazioni:** *Condividi quello che scarico*.
+
+## 7. Prima di scrivere tutto: misurare
+
+Ogni pseudonimo in più ha un registro, una testa riscritta ogni due ore e una casella postale. Al
+banco, con 50 nodi e 2 ore per prova:
+
+1. rete di oggi;
+2. ogni nodo con 1 pseudonimo per i download;
+3. ogni nodo con 3.
+
+**Soglia proposta:** se con 3 il traffico di fondo cresce più del 20%, si scende a 2, o si aggiunge un
+solo registro alla volta. La prova di lavoro (alcuni minuti di calcolo) si fa in anticipo, a bassa
+priorità.
+
+## 8. Fasi
+
+1. **Misura** del costo degli pseudonimi.
+2. **Pezzi:** ordine per rarità, mappe, offerte parziali. Prove: 1 fonte lenta e 10 che scaricano, con e
+   senza; la fonte che si spegne quando ha dato in tutto poco più di una copia; mappe false; nodi
+   vecchi e nuovi insieme.
+3. **Spazio:** spostamento invece della copia, pulizia di quelle vecchie.
+4. **Dopo il download:** secondo pseudonimo, attesa, scadenza, riquadro di scelta.
+5. **File delicati** e testi in 12 lingue, README, modello delle minacce.
+
+La fase 2 dà già la gran parte del vantaggio e non tocca il catalogo: potrebbe uscire da sola.
+
+## 9. Da decidere
+
+1. **Finché non si risponde al riquadro, non si fornisce niente:** va bene?
+2. **Pseudonimi dei download:** cambio ogni mese, al massimo 3?
+3. **File rari alla scadenza:** passano al nuovo pseudonimo (sopravvivono) o escono dal catalogo
+   (più riservato)?
+4. **Una versione o due:** tutto nella 0.5.0, oppure prima i pezzi (0.5.0) e poi il resto (0.6.0)?

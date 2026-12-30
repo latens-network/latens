@@ -405,6 +405,58 @@ pub async fn restart_running(data: &Path) -> bool {
         .is_ok_and(|r| r.unwrap_or(false))
 }
 
+/// Cartella dati del nodo acceso che usa i programmi di `dir`, letta dai suoi argomenti. Serve sui
+/// server, dove il servizio ha una cartella scelta da chi lo ha installato e `sudo latens update`
+/// non può indovinarla. Va chiesta prima di sostituire i programmi.
+#[cfg(target_os = "linux")]
+pub fn running_data(dir: &Path) -> Option<PathBuf> {
+    let programs = [dir.join("latens"), dir.join("latens-app")];
+    let me = std::process::id().to_string();
+    for p in std::fs::read_dir("/proc").ok()?.flatten() {
+        let pid = p.file_name();
+        if pid == me.as_str() || !pid.to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(exe) = std::fs::read_link(p.path().join("exe")) else {
+            continue; // di un altro utente, o già finito
+        };
+        if !programs.contains(&exe) {
+            continue;
+        }
+        let args = std::fs::read(p.path().join("cmdline")).unwrap_or_default();
+        let cwd = std::fs::read_link(p.path().join("cwd")).unwrap_or_default();
+        if let Some(d) = data_arg(&args)
+            .map(|d| cwd.join(d))
+            .filter(|d| is_running(d))
+        {
+            return Some(d);
+        }
+    }
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn running_data(_dir: &Path) -> Option<PathBuf> {
+    None
+}
+
+/// Il valore di `--data` tra argomenti separati da zeri.
+#[cfg(target_os = "linux")]
+fn data_arg(args: &[u8]) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = |b: &[u8]| (!b.is_empty()).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(b)));
+    let mut it = args.split(|b| *b == 0);
+    while let Some(a) = it.next() {
+        if a == b"--data" {
+            return path(it.next()?);
+        }
+        if let Some(v) = a.strip_prefix(b"--data=") {
+            return path(v);
+        }
+    }
+    None
+}
+
 /// C'è un nodo acceso con questa cartella dati?
 pub fn is_running(data: &Path) -> bool {
     crate::web::saved_address(data).is_some_and(|(addr, _)| {
@@ -447,6 +499,19 @@ mod tests {
         );
         assert_eq!(n(&Kind::AppImage(d.clone()), "linux", "aarch64"), None);
         assert_eq!(n(&Kind::Files(d), "linux", "riscv64"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn legge_la_cartella_dati() {
+        let d = |a: &[u8]| data_arg(a);
+        assert_eq!(
+            d(b"latens\0app\0--headless\0--data\0/a b\0"),
+            Some("/a b".into())
+        );
+        assert_eq!(d(b"latens\0app\0--data=/x\0"), Some("/x".into()));
+        assert_eq!(d(b"latens\0app\0--data"), None);
+        assert_eq!(d(b"latens-app\0"), None);
     }
 
     #[test]
