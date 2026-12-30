@@ -150,17 +150,17 @@ Sui server propongo quindi *Avvisami soltanto* di default, e il timer per chi lo
    verifica da file locali e scade dopo circa 7 giorni, quindi i relay lo riscaricano ogni 2–3
    giorni. Resta da provare un cambio vero delle chiavi di Sigstore.
 2. **Scritta** (30/12/2026, ramo `aggiornamenti`) e provata su GitHub con Windows, macOS,
-   programma copiato a mano, AppImage e .deb; resta da riprovare .rpm. Il manifesto è attestato una
+   programma copiato a mano, AppImage e .deb, .deb e .rpm. Il manifesto è attestato una
    prima volta alla compilazione (`release.yml`, canale di prova) e una seconda, identico, alla
    promozione (`promote.yml`, canale stabile): un nodo sul canale stabile le pretende tutte e due.
    `latens update` controlla, installa nel modo giusto per ogni sistema e fa ripartire il nodo; se
    il programma nuovo non si avvia torna quello di prima (non con .deb e .rpm). I documenti dei
    canali e gli ordini di emergenza stanno nel ramo `updates`. `latens emergency` crea il codice
    e firma gli ordini, che `emergency.yml` pubblica.
-3. **Scritta** (30/12/2026). I relay leggono GitHub e il sito di Sigstore ogni tre ore circa e servono
+3. **Scritta e provata** (30/12/2026). I relay leggono GitHub e il sito di Sigstore ogni tre ore circa e servono
    quello che hanno verificato (`/latens-update`, con un'impronta per non riscaricarlo uguale); gli
    altri nodi lo chiedono a tre relay a caso ogni sei ore. Impostazioni e riquadro in Stato.
-4. **Scritta** (30/12/2026). Installazione automatica, controllo dopo l'aggiornamento e ritorno alla
+4. **Scritta e provata** (30/12/2026). Installazione automatica, controllo dopo l'aggiornamento e ritorno alla
    versione precedente su Windows, macOS, AppImage e programmi copiati a mano. Con .deb e .rpm un
    timer di sistema, spento finché non lo si attiva; lì il ritorno automatico non c'è.
 5. Prove: aggiornamento vero su GitHub per ogni sistema; al banco, rete che si aggiorna a poco a

@@ -180,7 +180,10 @@ impl Updates {
         }
         (i.stable, i.beta) = (stable, beta);
         i.page = serde_json::to_vec(&i.state.page).unwrap_or_default();
-        if i.page.len() > MAX_PAGE {
+        let p = &i.state.page;
+        // Niente da dire: nessuna pagina, e il nodo richiede più spesso.
+        let nothing = p.orders.is_empty() && p.stable.is_none() && p.beta.is_none();
+        if (nothing && p.tuf.is_empty()) || i.page.len() > MAX_PAGE {
             i.page.clear();
         }
     }
@@ -516,6 +519,7 @@ mod tests {
         );
         let up = open(d.path(), &k);
         assert!(up.plan(MINE, true).is_none());
+        assert!(up.page().is_empty());
         let promoted = T0 + 8 * 24 * HOUR;
         let p = page(
             Some(doc("0.4.1", Some(promoted))),

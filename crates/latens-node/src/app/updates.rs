@@ -8,6 +8,7 @@ use crate::update::{
     fetch::Web,
     install::{self, Kind},
     store::{self, Pending, Plan},
+    Channel,
 };
 
 /// Ogni quanto si guarda se è ora di fare qualcosa.
@@ -132,7 +133,9 @@ impl App {
             let t = std::time::Instant::now();
             if t >= next_ask {
                 self.ask_relays().await;
-                let known = !self.updates.page().is_empty();
+                let known = [Channel::Stable, Channel::Beta]
+                    .iter()
+                    .any(|c| self.updates.known(*c).is_some());
                 next_ask = t + jitter(if known { EVERY } else { RETRY } / short);
             }
             // Solo chi fa da relay davvero, provato da fuori: il suo indirizzo è già pubblico. Il
