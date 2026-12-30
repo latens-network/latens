@@ -1,7 +1,6 @@
 # Proposta: aggiornamento automatico con pacchetti firmati
 
-Stato: **impostazione approvata il 30/12/2026** (firma di GitHub e foglio di emergenza); canale di
-prova (sezione 5) da confermare. Nessun codice scritto.
+Stato: **approvata il 30/12/2026**. Fase 1 conclusa; il resto è da scrivere.
 
 ## 1. Perché serve
 
@@ -142,10 +141,14 @@ Sui server propongo quindi *Avvisami soltanto* di default, e il timer per chi lo
 
 ## 9. Fasi
 
-1. **Prova di fattibilità**: attestazioni nella compilazione e verifica dentro Latens con
-   [`sigstore-verify`](https://docs.rs/sigstore-verify) (Rust, Apache-2.0). Sigstore rinnova le
-   proprie chiavi qualche volta l'anno: l'elenco aggiornato, anch'esso firmato, deve arrivare dai
-   relay insieme al manifesto. Se non regge, si torna alla chiave propria.
+1. **Prova di fattibilità: riuscita** (30/12/2026, ramo `prova/attestazioni`). I pacchetti di tutti i
+   sistemi sono stati attestati da GitHub e controllati, su Linux e Windows, con
+   [`sigstore-verify`](https://docs.rs/sigstore-verify) (Rust, Apache-2.0) senza alcuna connessione,
+   in meno di 0,1 secondi l'uno. Rifiutati: un bit cambiato, repository diverso, ref che non è un
+   tag di versione, attestazione troncata o senza registro pubblico.
+   Sigstore rinnova le proprie chiavi qualche volta l'anno: l'elenco firmato pesa 14 KB, si
+   verifica da file locali e scade dopo circa 7 giorni, quindi i relay lo riscaricano ogni 2–3
+   giorni. Resta da provare un cambio vero delle chiavi di Sigstore.
 2. Manifesto, promozione, codice di emergenza; `latens update` a mano su tutti i sistemi.
 3. Manifesto dai relay, canali, attese, impostazioni e scheda Stato.
 4. Installazione automatica e ritorno alla versione precedente, un sistema alla volta: Windows,
@@ -160,7 +163,8 @@ tutti i sistemi, compreso macOS, che oggi può arrivare più tardi.
 La prima versione con questa funzione va ancora installata a mano. Le versioni precedenti
 continuano a funzionare.
 
-## 10. Da decidere
+## 10. Deciso
 
-1. Canale di prova: almeno **7 giorni** prima di promuovere?
-2. I nodi di prova dichiarano pubblicamente la versione fallita?
+Il 30/12/2026: almeno 7 giorni di prova prima di promuovere; i nodi di prova dichiarano
+pubblicamente la versione fallita; automatici sui computer e avviso sui server; pacchetto da
+GitHub all'inizio; attesa di 24 ore e poi fino a 3 giorni, 6 ore se urgente.
