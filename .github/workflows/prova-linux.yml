@@ -1,0 +1,27 @@
+name: prova-linux
+# Temporaneo: ripete la prova di rete con i pacchetti già compilati, senza rifarli.
+on:
+  push:
+    branches: ["prova-linux/**"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rete:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y iproute2 iptables curl
+      - uses: actions/download-artifact@v4
+        with:
+          name: ready
+          path: ready
+          run-id: "52665487350"
+          github-token: ${{ github.token }}
+      - run: |
+          cargo build --locked -p latens-node --features diagnostica --bin latens
+          cp target/debug/latens /tmp/latens-banco
+          sudo LATENS_REF_DI_PROVA=refs/heads/prova/aggiornamenti PYTHONUNBUFFERED=1 python3 sim/testbed/aggiornamenti.py /tmp/latens-banco /tmp/agg ready
