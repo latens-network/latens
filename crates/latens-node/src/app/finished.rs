@@ -251,7 +251,7 @@ pub(super) struct Finished {
     live: tokio::sync::Mutex<HashMap<String, Live>>,
     serving: std::sync::Mutex<HashMap<Key, (AbortHandle, ContentKind)>>,
     /// Gli pseudonimi usati da questo nodo dall'avvio.
-    ids: std::sync::Mutex<HashSet<Bytes32>>,
+    pub ids: std::sync::Mutex<HashSet<Bytes32>>,
     pub changed: tokio::sync::Notify,
 }
 

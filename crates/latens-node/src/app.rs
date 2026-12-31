@@ -3,6 +3,7 @@
 
 mod depends;
 mod disk;
+mod extra;
 pub mod feed_sync;
 mod finished;
 pub mod lists_sync;
@@ -611,6 +612,7 @@ impl App {
         tokio::spawn(app.clone().update_loop());
         tokio::spawn(app.clone().partials_loop());
         tokio::spawn(app.clone().finished_loop());
+        app.start_extra();
         Ok(app)
     }
 
