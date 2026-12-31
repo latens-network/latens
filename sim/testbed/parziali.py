@@ -43,13 +43,13 @@ def sessions(nodes, last=40):
         print(f"--- nodo {n.i}", *lines[-last:], sep="\n", flush=True)
 
 
-def wait(what, ok, get, nodes, secs):
+def wait(what, ok, get, nodes, secs, every=1):
     t = time.time(); shown = 0
     while time.time() - t < secs:
         st = {n.i: get(n) for n in nodes}
         if ok(st): print(f"OK   {what} ({time.time()-t:.0f} s) {st}", flush=True); return True
         if time.time() - shown > 20: shown = time.time(); print(f"     {time.time()-t:.0f} s", st, flush=True)
-        time.sleep(1)
+        time.sleep(every)
     print(f"FALLITO {what}: {st}", flush=True); return False
 
 
@@ -120,8 +120,10 @@ try:
         good &= wait("riscaricato dopo averlo tolto", lambda s: done(s[6]), dl, [n], 900)
         if good and hashlib.sha256(open(path, "rb").read()).hexdigest() != want: print("FALLITO: file diverso"); good = False
         time.sleep(30); old.api("/downloads/retry", "POST", {"hash": file})
-        good &= wait("e il nodo di prima finisce", lambda s: done(s[9]), dl, [old], 1500)
+        # Ucciso appena finito: è il momento in cui lo store può non avere ancora registrato il file.
+        good &= wait("e il nodo di prima finisce", lambda s: done(s[9]), dl, [old], 1500, 0.05)
         if good and OLD != BIN:
+            if os.environ.get("UCCIDI"): time.sleep(0.1); old.proc.kill(); old.proc.wait()
             before = copies(old); old.stop(); os.remove(os.path.join(old.data, "interfaccia.txt"))
             old.start(BIN, ["app", "--headless", "--data", old.data], tb.env_for())
             fine = wait("aggiornato, libera la copia vecchia (MB)", lambda s: before >= MB and s[9] <= 4, copies, [old], 300)

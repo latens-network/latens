@@ -2233,6 +2233,9 @@ impl App {
         }
         match result {
             Ok(out) => {
+                // "Completato" solo quando lo store l'ha scritto sul disco: se ci si chiude un attimo
+                // dopo, altrimenti non saprebbe più di averlo.
+                let _ = self.store.sync_db().await;
                 let _ = std::fs::remove_file(self.layout_path(hash));
                 if let Some(d) = self
                     .downloads

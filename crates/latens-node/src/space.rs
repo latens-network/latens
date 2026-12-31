@@ -144,6 +144,20 @@ pub fn owned(blobs_dir: &Path) -> Vec<(Hash, u64)> {
         .collect()
 }
 
+/// Cancella i file di un contenuto che lo store non conosce: restano quando il programma viene
+/// interrotto prima che lo store registri un contenuto appena finito. Nessuno li può più usare, e la
+/// pulizia dello store non li vede.
+pub async fn remove_unknown(store: &Store, blobs_dir: &Path, hash: Hash) -> bool {
+    let unknown = matches!(store.blobs().status(hash).await, Ok(BlobStatus::NotFound));
+    if unknown {
+        for ext in ["data", "obao4", "sizes4", "bitfield"] {
+            let name = format!("{}.{ext}", hash.to_hex());
+            let _ = std::fs::remove_file(blobs_dir.join("data").join(name));
+        }
+    }
+    unknown
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -213,6 +227,14 @@ mod tests {
         assert_eq!(std::fs::read(&out).unwrap(), big(1));
         let left: Vec<Hash> = owned(&dir).into_iter().map(|(h, _)| h).collect();
         assert_eq!(left, vec![c]);
+
+        // Un file che lo store non conosce si toglie a mano; uno che conosce non si tocca.
+        let lost = Hash::new(b"mai registrato");
+        let file = |h: Hash| dir.join("data").join(format!("{}.data", h.to_hex()));
+        std::fs::write(file(lost), big(4)).unwrap();
+        assert_eq!(owned(&dir).len(), 2);
+        assert!(remove_unknown(&fs, &dir, lost).await && !file(lost).exists());
+        assert!(!remove_unknown(&fs, &dir, c).await && file(c).exists());
     }
 
     /// Chi sta prendendo pezzi da noi non si interrompe quando il file si sposta (su Windows un file

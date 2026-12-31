@@ -91,7 +91,11 @@ impl App {
                 "{}",
                 crate::tr!("cli.app.space_freed", free.len(), bytes >> 20)
             );
-            self.space.free(free.iter().map(|(h, _)| *h));
+            for (h, _) in &free {
+                if !space::remove_unknown(&self.store, &self.data_dir.join("blobs"), *h).await {
+                    self.space.free([*h]);
+                }
+            }
         }
         free.into_iter().map(|(h, _)| h).collect()
     }
@@ -136,7 +140,11 @@ impl App {
         let Ok(meta) = std::fs::metadata(path) else {
             return false;
         };
-        matches!(self.store.blobs().status(hash).await,
-            Ok(BlobStatus::Complete { size }) if meta.is_file() && meta.len() == size)
+        match self.store.blobs().status(hash).await {
+            Ok(BlobStatus::Complete { size }) => meta.is_file() && meta.len() == size,
+            // Lo store non lo conosce: la sua copia, se c'è, non serve a nessuno.
+            Ok(BlobStatus::NotFound) => meta.is_file(),
+            _ => false,
+        }
     }
 }
