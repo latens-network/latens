@@ -9,6 +9,10 @@ scambio durante il download (7), uno che arriva dopo (8).
  2. 6 compare nel catalogo con un altro pseudonimo; 7 no;
  3. riavviato 6 (e chiuso e riaperto il catalogo), 8 riscarica dal catalogo;
  4. cancellato il file, 6 esce dal catalogo.
+
+Con GIORNO=90 (secondi che dura un giorno) prova invece il cambio mensile: 6 scarica un file raro (solo da 5) e uno
+comune (da 5 e 7); finito il mese scarica un terzo file e comincia un altro pseudonimo; il raro ci passa senza mai
+uscire dal catalogo, il comune esce, il vecchio pseudonimo si svuota e si chiude; spento 5, il raro si scarica da 6.
 """
 import hashlib, json, os, random, shutil, sqlite3, sys, time
 import testbed as tb
@@ -16,6 +20,7 @@ import testbed as tb
 BIN, ROOT = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 MB, WAIT = int(os.environ.get("MB", "40")), int(os.environ.get("ATTESA", "900"))
 tb.require_root(); tb.NETEM = False
+DAY = int(os.environ.get("GIORNO", "0"))
 KEY = f"latens-testbed-{random.randrange(16**12):012x}"
 
 
@@ -39,7 +44,9 @@ def check(what, ok, v=""):
 
 
 def env(n):
-    e = tb.env_for(); e["LATENS_SCARICATI_ATTESA"] = str(WAIT); return e
+    e = tb.env_for(); e["LATENS_SCARICATI_ATTESA"] = str(WAIT)
+    if DAY: e["LATENS_GIORNO"] = str(DAY)
+    return e
 
 
 def start(n):
@@ -66,6 +73,55 @@ def sources(n, h):
     finally: db.close()
 
 
+def month(source, keeper, other, late):
+    """Il cambio mensile di pseudonimo."""
+    hashes = {s["name"]: s["hash"] for s in source.api("/shares")}
+    rare, common, third = (hashes[n] for n in ("raro.bin", "comune.bin", "terzo.bin"))
+    state = lambda: json.load(open(os.path.join(keeper.data, "pseudonimi", "stato.json")))
+    places = lambda h: [p["name"] for i in state()["items"] if i["hash"] == h for p in i["places"]]
+    ask = lambda n, h, name: n.api("/downloads", "POST", {"hash": h, "name": name, "kind": "file", "code": "", "sha256": ""})
+    got = lambda n, h: next((d["state"] for d in n.api("/downloads") or [] if d["hash"] == h), None)
+    mains = {n.i: (n.api("/status") or {})["pseudonym"][:12] for n in (source, keeper, other)}
+    seen = lambda h: [s for s in sources(late, h) if s[0] not in mains.values()]
+    lost, gap, longest = [0], [None], [0]
+
+    def watch(get, after):
+        """Mentre aspetta controlla che il raro non esca mai: per 6 mai, per 8 non più di un aggiornamento."""
+        def f():
+            v = get()
+            if after:
+                if not places(rare): lost[0] += 1
+                if seen(rare): gap[0] = None
+                else: gap[0] = gap[0] or time.time(); longest[0] = max(longest[0], time.time() - gap[0])
+            return v
+        return f
+
+    ask(keeper, rare, "raro.bin"); ask(keeper, common, "comune.bin")
+    ok = wait("6 ha scaricato il raro e il comune", lambda s: s == ["completato"] * 2, lambda: [got(keeper, h) for h in (rare, common)], 900)
+    ok = ok and wait("8 li vede sotto lo stesso pseudonimo", lambda s: len(s[0]) == 1 and s[0] == s[1] and s[0][0][1], lambda: [seen(rare), seen(common)], WAIT + 1500)
+    if not ok: return False
+    first = seen(rare)[0][0]; a = state()["names"][0]
+    ok &= wait("finisce il mese", lambda s: s <= 0, watch(lambda: round(a["renew_at"] - time.time()), True), 34 * DAY + 60)
+    ok &= check("senza download nuovi non cambia niente", len(state()["names"]) == 1)
+    ask(keeper, third, "terzo.bin")
+    ok &= wait("con un download nuovo comincia il secondo", lambda s: len(s) == 2, watch(lambda: state()["names"], True), 900)
+    ok = ok and wait("8 vede il terzo sotto un altro pseudonimo", lambda s: len(s) == 1 and s[0][1] and s[0][0] != first, watch(lambda: seen(third), True), WAIT + 1500)
+    if not ok: return False
+    second = seen(third)[0][0]
+    keeper.stop(); time.sleep(5); start(keeper)
+    ok &= wait("6 riavviato", lambda s: s[0], lambda: status(keeper), 600)
+    b = state()["names"][-1]["dir"]
+    ok &= wait("il raro è solo sotto il secondo, il comune è fuori", lambda s: s == ([b], []), watch(lambda: (places(rare), places(common)), True), 30 * DAY)
+    ok &= wait("lo stesso nel catalogo di 8", lambda s: [x[0] for x in s[0]] == [second] and not s[1], watch(lambda: (seen(rare), seen(common)), True), 1500)
+    ok &= wait("il primo si chiude", lambda s: s[0] == [b] and len(s[1]) == 2, watch(lambda: ([n["dir"] for n in state()["names"]], os.listdir(os.path.join(keeper.data, "pseudonimi"))), True), 3 * DAY + 300)
+    ok &= check("8 non conta più il primo tra le fonti", first not in [s[0] for h in (rare, common, third) for s in sources(late, h)])
+    ok &= check("il raro non è mai uscito dal catalogo (6: volte; 8: secondi)", lost[0] == 0 and longest[0] < 900, (lost[0], round(longest[0])))
+    source.stop(); ask(late, rare, "raro.bin")
+    ok &= wait("spento 5, 8 scarica il raro da 6", lambda s: s == "completato", lambda: got(late, rare), 900)
+    whole = lambda n, d: hashlib.sha256(open(os.path.join(n.data, d, "raro.bin"), "rb").read()).digest()
+    return ok and check("file intero", whole(late, "scaricati") == whole(source, "condivisi"))
+
+
 tb.clean(); tb.setup_bridge(); shutil.rmtree(ROOT, ignore_errors=True); os.makedirs(ROOT)
 nodes, good = [], True
 try:
@@ -75,7 +131,7 @@ try:
     nodes = boots + apps
     for n in apps:
         tb.add_node_net(n.i, n.link, 0)
-        tb.write_app_config(n, KEY, records, 1 if n.i == 5 else 0, seeds)
+        tb.write_app_config(n, KEY, records, 1 if n.i == 5 or (DAY and n.i == 7) else 0, seeds)
         p = os.path.join(n.data, "config.json"); c = json.load(open(p))
         if n.i in (6, 7): c["share_downloads"] = True
         if n.i in (6, 7): c["share_finished"] = n.i == 6
@@ -83,10 +139,17 @@ try:
         json.dump(c, open(p, "w"))
     source, keeper, other, late = apps[3:]
     share = os.path.join(source.data, "condivisi"); os.makedirs(share)
+    if DAY:
+        both = os.path.join(other.data, "condivisi"); os.makedirs(both)
+        for name in ("raro.bin", "comune.bin", "terzo.bin"): open(os.path.join(share, name), "wb").write(os.urandom(8 << 20))
+        shutil.copy(os.path.join(share, "comune.bin"), both)
     data = os.urandom(MB << 20); want = hashlib.sha256(data).hexdigest()
-    open(os.path.join(share, "prova.bin"), "wb").write(data)
+    if not DAY: open(os.path.join(share, "prova.bin"), "wb").write(data)
     for n in apps: start(n); time.sleep(1)
-    good &= wait("nodi in rete e file condiviso", lambda s: all(v[0] and v[1] >= 3 for v in s) and s[0][2] == 1, lambda: [status(n) for n in apps[3:]], 900)
+    good &= wait("nodi in rete e file condiviso", lambda s: all(v[0] and v[1] >= 3 for v in s) and s[0][2] == (3 if DAY else 1), lambda: [status(n) for n in apps[3:]], 900)
+    if DAY:
+        good = good and month(source, keeper, other, late)
+        raise SystemExit(not good)
     file = (source.api("/shares") or [{}])[0].get("hash")
     ask = lambda n: n.api("/downloads", "POST", {"hash": file, "name": "prova.bin", "kind": "file", "code": "", "sha256": ""})
     done = lambda v: v and v[0] == "completato"
@@ -113,6 +176,8 @@ try:
         os.remove(mine(keeper))
         good &= wait("cancellato il file, 6 smette", lambda s: s and not s[4], lambda: dl(keeper), 300)
         good &= wait("e 8 non lo trova più", lambda s: not s, lambda: new(late), 1500)
+except SystemExit: pass
+except BaseException: good = False; raise
 finally:
     for n in nodes: n.stop()
     if not good:

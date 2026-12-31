@@ -69,6 +69,10 @@ struct Name {
     dir: String,
     /// Da quest'ora i file nuovi vanno a uno pseudonimo nuovo.
     renew_at: u64,
+    /// Vuoto: resta acceso fino a quest'ora, perché gli altri vedano che i suoi file non ci sono
+    /// più. Se si chiudesse subito lo conterebbero ancora per settimane tra le fonti.
+    #[serde(default)]
+    close_at: Option<u64>,
 }
 
 /// Sotto quale pseudonimo un file è nel catalogo, e fino a quando se ha già un'altra casa.
@@ -124,7 +128,8 @@ impl State {
             .collect();
         self.names.push(Name {
             dir: dir.clone(),
-            renew_at: now + NAME_MIN + random_below(NAME_SPREAD),
+            renew_at: now + scaled(NAME_MIN) + random_below(scaled(NAME_SPREAD)),
+            close_at: None,
         });
         while self.names.len() > 2 {
             // Di norma è già vuoto; se il nodo è stato spento a lungo, i suoi file escono adesso.
@@ -142,7 +147,7 @@ impl State {
                 .iter()
                 .any(|p| p.name != dir && p.leave_at.is_none())
             {
-                i.move_at = Some(now + random_below(MOVE_SPREAD));
+                i.move_at = Some(now + random_below(scaled(MOVE_SPREAD)));
             }
         }
         dir
@@ -160,7 +165,7 @@ impl State {
             if i.out && others(&i.hash) == 0 {
                 // Le altre fonti sono sparite: torna, senza fretta.
                 i.out = false;
-                i.appear_at = now + random_below(DAY);
+                i.appear_at = now + random_below(scaled(DAY));
             }
             if i.places.is_empty() && !i.out && i.ready && now >= i.appear_at {
                 i.places.push(Place {
@@ -173,7 +178,7 @@ impl State {
                 let old = std::mem::take(&mut i.places);
                 i.settle(&current, &others);
                 if !i.out {
-                    let leave = now + OVERLAP_MIN + random_below(OVERLAP_SPREAD);
+                    let leave = now + scaled(OVERLAP_MIN) + random_below(scaled(OVERLAP_SPREAD));
                     i.places.extend(old.into_iter().map(|p| Place {
                         leave_at: Some(p.leave_at.unwrap_or(leave)),
                         ..p
@@ -189,9 +194,14 @@ impl State {
             items.iter().any(here)
         };
         let waiting = items.iter().any(|i| i.places.is_empty() && !i.out);
-        self.names.retain(|n| {
-            on && (used(&n.dir) || (n.dir == current && (waiting || now < n.renew_at)))
-        });
+        for n in &mut self.names {
+            let busy = on && (used(&n.dir) || (n.dir == current && (waiting || now < n.renew_at)));
+            n.close_at = match busy {
+                true => None,
+                false => n.close_at.or(Some(now + scaled(DAY))),
+            };
+        }
+        self.names.retain(|n| n.close_at.is_none_or(|t| now < t));
         before
             .into_iter()
             .filter(|d| !self.names.iter().any(|n| n.dir == *d))
@@ -307,6 +317,14 @@ fn same_content(path: &Path, hash: Hash) -> bool {
     let mut h = blake3::Hasher::new();
     let read = std::fs::File::open(path).and_then(|mut f| std::io::copy(&mut f, &mut h));
     read.is_ok() && h.finalize().as_bytes() == hash.as_bytes()
+}
+
+/// Al banco di prova un giorno può durare pochi secondi, e un mese in proporzione.
+fn scaled(secs: u64) -> u64 {
+    match test_secs("LATENS_GIORNO") {
+        Some(day) => secs * day / DAY,
+        None => secs,
+    }
 }
 
 /// Al banco di prova: secondi di attesa prima del catalogo, e nessuna tolleranza.
@@ -841,7 +859,9 @@ mod tests {
         assert_eq!((closed.len(), s.names.len()), (1, 2));
         assert_eq!(homes(&s, "a"), [s.names[1].dir.clone()]);
         s.items.clear();
-        assert_eq!(s.step(false, |_| 0, 201 * DAY).len(), 2);
+        // Un giorno per ritirare i file, poi si chiude tutto.
+        assert!(s.step(false, |_| 0, 201 * DAY).is_empty());
+        assert_eq!(s.step(false, |_| 0, 202 * DAY).len(), 2);
         assert!(s.names.is_empty());
     }
 }

@@ -69,6 +69,8 @@ the request table. After a random delay of 6 to 24 hours the file also enters th
 - During the month each file of the previous pseudonym leaves it at a random moment. If at least two other
   complete sources are in the catalogue, it is no longer listed; otherwise it joins the current pseudonym
   and leaves the old one one to three days later. If the other sources disappear, it comes back.
+- When a pseudonym has no files left it publishes an empty register and stays online one more day, so that
+  the others stop counting it as a source; then it closes.
 - Each mailbox answers only for the files of its own pseudonym, so that asking one about the files of another
   reveals nothing.
 - After a start, the head of a download pseudonym is written up to 15 minutes after the main one. It carries

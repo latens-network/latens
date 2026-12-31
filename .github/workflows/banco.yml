@@ -70,6 +70,24 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: "log-parziali-${{ matrix.giro }}", path: /tmp/log.tgz }
 
+  mese:
+    # Il cambio mensile di pseudonimo, con un giorno di 90 secondi.
+    if: contains(github.ref, 'mese')
+    runs-on: ubuntu-24.04
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
+    timeout-minutes: 300
+    strategy: { fail-fast: false, matrix: { giro: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y capnproto protobuf-compiler iproute2 iptables curl
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - run: cargo build -p latens-node --bin latens --features diagnostica
+      - name: Cambio mensile
+        run: |
+          cd sim/testbed
+          sudo GIORNO=90 ATTESA=60 PYTHONUNBUFFERED=1 python3 scaricati.py ../../target/debug/latens /tmp/mese
+
   spazio-windows:
     # Spostare un file aperto si comporta in un altro modo che su Linux.
     if: contains(github.ref, 'parziali')
