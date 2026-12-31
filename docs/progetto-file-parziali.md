@@ -173,6 +173,33 @@ anonimo ogni minuto (circa 55 volte all'ora invece di 2). I numeri della prima m
 difetto. Corretto alla radice in `control.rs`; il programma pubblicato non ne soffre, perché esclude sempre
 il proprio pseudonimo. La misura si ripete.
 
+**Terza misura (31/12/2026), valida.** 30 nodi, due ore e mezza, due reti diverse, ogni nodo con lo stesso
+numero di pseudonimi in più e un download finito al giorno. Percorsi rifatti: circa 2-3 all'ora per pseudonimo,
+come previsto. MB al giorno per nodo nell'ultima ora, media delle due reti:
+
+| Pseudonimi in più | Mediana | Media | Media senza le copie dei registri (stima) |
+|---|---|---|---|
+| 0 | 5144 | 6932 | 6932 |
+| 1 | 7164 (+39%) | 7864 (+13%) | +6% |
+| 3 | 7499 (+46%) | 9629 (+39%) | +24% |
+
+**La soglia del 20% con 3 è superata.** Due reti sole: tra l'una e l'altra lo stesso caso varia fino al 14%.
+
+Il costo ha due parti:
+
+- *le copie dei registri*. A ogni file aggiunto tutti gli altri copiano un aggiornamento di pochi KB, riempito
+  fino a 4 MiB. Tra chi scarica, chi serve e i relay sono circa 17 MB per nodo per ogni aggiornamento, e
+  cresce con il numero di persone: con 1000 persone e un download al giorno a testa, circa 17 GB al giorno per
+  nodo. Vale già oggi per chi condivide file nuovi ogni giorno;
+- *tutto il resto* (teste, caselle postali, percorsi): circa +6-8% per pseudonimo. È una stima, ottenuta
+  togliendo le copie contate nell'ultima ora.
+
+Il riempimento lo decide chi scarica (`padded_total` in `session.rs`): ridurlo per i soli registri non cambia
+il protocollo e funziona anche con i nodi vecchi. Si perde questo: il relay distingue la copia di un registro
+dal download di un file. Non vede quale registro.
+
+**Da decidere:** quanti pseudonimi e se ridurre il riempimento dei registri.
+
 ## 8. Deciso (30/12/2026)
 
 - Riquadro delle novità con *Accetta tutto* e *Vai a Impostazioni*; prima della scelta non cambia niente.
