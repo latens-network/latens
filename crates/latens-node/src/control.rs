@@ -1460,6 +1460,23 @@ impl VeilidControl {
             )
             .await
             .map_err(|e| anyhow!(crate::tr!("cli.control.chiave_record", e)))?;
+        // Un record nostro, già aperto per scriverci: riaprirlo in lettura e poi chiuderlo
+        // toglierebbe a noi la possibilità di aggiornarlo.
+        let ours = self
+            .state
+            .lock()
+            .unwrap()
+            .opened
+            .values()
+            .any(|k| *k == key);
+        if ours {
+            return Ok(self
+                .rc
+                .get_dht_value(key, idx as u32, true)
+                .await
+                .map_err(|e| anyhow!("{e}"))?
+                .map(|v| v.data().to_vec()));
+        }
         ops::add("dht_open", 0);
         match self.rc.open_dht_record(key.clone(), None, open_options()).await {
             Ok(_) => {}
