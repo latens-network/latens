@@ -109,6 +109,9 @@ Se cambi o cancelli il file, smetti di fornirlo.
 - all'avvio si liberano anche le copie dei download tolti dalla lista con le versioni precedenti;
 - se il file dell'utente manca o ha un'altra dimensione, la copia interna non si tocca.
 
+Provato con nodi veri su Linux (31/12/2026), partendo da una 0.4.0: 160 MB di copia interna liberati al primo
+avvio, file dell'utente intero. Su Windows passano le prove dello spostamento, anche con il file aperto.
+
 ## 5. I file delicati
 
 In **Condivisi**, un riquadro *Dipendono da te*: i file di cui sei l'unica fonte completa conosciuta,
@@ -127,6 +130,7 @@ Se uno di questi sparisce dal disco:
 
 **Scritto** nel ramo `versione-0.5.5` (`src/app/depends.rs`). Contano anche le fonti spente ma non ancora
 scadute dal catalogo, perché possono tornare.
+Provato con nodi veri: l'unica fonte viene riconosciuta, e cancellato il file compare l'avviso.
 
 ## 6. Cosa si vede
 
