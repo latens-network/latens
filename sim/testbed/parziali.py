@@ -9,6 +9,8 @@ non ha scelto o è vecchio (9).
  0. i tre si scambiano davvero pezzi, e il primo finisce molto prima che se ognuno prendesse tutto dalla fonte;
  1. appena uno dei tre ha finito, la fonte si spegne: gli altri due finiscono lo stesso;
  1b. a download finito non restano copie nello store; tolto dalla lista e chiesto di nuovo, si riscarica;
+ 3. aggiornato il 9, all'avvio si libera la copia lasciata dalla versione vecchia; cancellato il file dalla
+    fonte, che era l'unica nel catalogo, lei avvisa.
  2. il 9 resta fermo a metà, come prima, e non dà errori; finisce quando la fonte torna.
 """
 import hashlib, json, os, random, shutil, sys, time
@@ -119,6 +121,19 @@ try:
         if good and hashlib.sha256(open(path, "rb").read()).hexdigest() != want: print("FALLITO: file diverso"); good = False
         time.sleep(30); old.api("/downloads/retry", "POST", {"hash": file})
         good &= wait("e il nodo di prima finisce", lambda s: done(s[9]), dl, [old], 1500)
+        if good and OLD != BIN:
+            before = copies(old); old.stop(); os.remove(os.path.join(old.data, "interfaccia.txt"))
+            old.start(BIN, ["app", "--headless", "--data", old.data], tb.env_for())
+            fine = wait("aggiornato, libera la copia vecchia (MB)", lambda s: before >= MB and s[9] <= 4, copies, [old], 300)
+            mine = os.path.join(old.data, "scaricati", "prova.bin")
+            fine = fine and hashlib.sha256(open(mine, "rb").read()).hexdigest() == want
+            print("OK  " if fine else "FALLITO", f"il file dell'utente c'è ed è intero (prima {before} MB nello store)", flush=True); good &= fine
+        dep = lambda n: tuple(len((n.api("/depends") or {}).get(k, [])) for k in ("sole", "lost"))
+        def rescan(n): n.api("/shares/rescan", "POST", {}); time.sleep(8); return dep(n)
+        good &= wait("la fonte sa di essere l'unica", lambda s: s[5] == (1, 0), rescan, [source], 900)
+        os.remove(os.path.join(share, "prova.bin"))
+        good &= wait("sparito il file, avvisa", lambda s: s[5] == (0, 1), rescan, [source], 300)
+        print("    ", source.api("/depends"), flush=True)
 finally:
     if not good: sessions(apps[3:7])
     for n in nodes: n.stop()

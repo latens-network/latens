@@ -214,4 +214,35 @@ mod tests {
         let left: Vec<Hash> = owned(&dir).into_iter().map(|(h, _)| h).collect();
         assert_eq!(left, vec![c]);
     }
+
+    /// Chi sta prendendo pezzi da noi non si interrompe quando il file si sposta (su Windows un file
+    /// aperto non sempre si lascia rinominare).
+    #[tokio::test]
+    async fn si_sposta_mentre_qualcuno_legge() {
+        use tokio::io::AsyncReadExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("blobs");
+        let (fs, _space) = Space::open(&dir).await.unwrap();
+        let data: Vec<u8> = (0..8u32 << 20).map(|i| (i % 251) as u8).collect();
+        let h = fs
+            .blobs()
+            .add_bytes(data.clone())
+            .temp_tag()
+            .await
+            .unwrap()
+            .hash();
+        fs.sync_db().await.unwrap();
+        let mut reader = fs.blobs().reader(h);
+        let mut got = vec![0; 1 << 20];
+        reader.read_exact(&mut got).await.unwrap();
+        let out = tmp.path().join("scaricati").join("a.bin");
+        export(&fs, h, &out, false).await.unwrap();
+        reader.read_to_end(&mut got).await.unwrap();
+        assert!(got == data);
+        assert!(std::fs::read(&out).unwrap() == data);
+        fs.sync_db().await.unwrap();
+        assert!(owned(&dir).is_empty(), "spostato, non copiato");
+        // E si legge ancora da capo, dal file dell'utente.
+        assert!(fs.blobs().get_bytes(h).await.unwrap() == data);
+    }
 }

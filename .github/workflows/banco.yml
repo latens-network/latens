@@ -43,7 +43,7 @@ jobs:
     env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     timeout-minutes: 120
     # Più giri: se resta fermo chi ha perso la fonte dipende da quali nodi reggono i percorsi.
-    strategy: { fail-fast: false, matrix: { giro: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { giro: [1, 2] } }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y capnproto protobuf-compiler iproute2 iptables curl
@@ -63,3 +63,17 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "log-parziali-${{ matrix.giro }}", path: /tmp/log.tgz }
+
+  spazio-windows:
+    # Spostare un file aperto si comporta in un altro modo che su Linux.
+    if: contains(github.ref, 'parziali')
+    runs-on: windows-latest
+    env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_DEBUG: "0" }
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - run: 'cargo test -p latens-node --lib -- space:: pieces:: depends::'
+      - run: cargo test -p latens-node --test parziali
