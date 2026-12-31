@@ -48,6 +48,7 @@
   label { display: block; font-weight: 600; margin: 14px 0 6px; } label small { font-weight: 400; color: var(--muted); }
   .empty { color: var(--muted); padding: 18px 8px; text-align: center; }
   .actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  #share-done span:not(.tag) { flex: 0 0 auto; max-width: 60%; }
   label.new { border-left: 3px solid var(--accent); padding-left: 10px; } #news ul { margin: 0 0 12px; padding-left: 20px; } #news li { margin-bottom: 6px; }
   .tag.fonti { background: #f1efe8; color: #6b6656; }
   .tag.sospetto { background: #f7ecd9; color: #8a5a12; } .tag.segnalato { background: #f6dede; color: var(--bad); }
@@ -195,6 +196,7 @@ label.check { display: flex; gap: .5em; align-items: baseline; } label.check inp
       <label class="check"><input type="checkbox" name="filter_protected"> <span data-i18n="gui.cfg.filter_protected"></span> <small data-i18n="gui.cfg.filter_protected_hint"></small></label>
       <label class="check"><input type="checkbox" name="sample_network"> <span data-i18n="gui.cfg.sample_network"></span> <small data-i18n="gui.cfg.sample_network_hint"></small></label>
       <label class="check" id="share-dl"><input type="checkbox" name="share_downloads"> <span data-i18n="gui.cfg.share_downloads"></span> <span class="tag" data-i18n="gui.news.tag" hidden></span> <small data-i18n="gui.cfg.share_downloads_hint"></small></label>
+      <label class="check" id="share-done" style="margin-left:24px"><input type="checkbox" name="share_finished"> <span data-i18n="gui.cfg.share_finished"></span> <span class="tag" data-i18n="gui.news.tag" hidden></span> <small data-i18n="gui.cfg.share_finished_hint"></small></label>
       <label class="check"><input type="checkbox" name="auto_update"> <span data-i18n="gui.cfg.auto_update"></span> <small data-i18n="gui.cfg.auto_update_hint"></small></label>
       <label class="check"><input type="checkbox" name="beta_updates"> <span data-i18n="gui.cfg.beta_updates"></span> <small data-i18n="gui.cfg.beta_updates_hint"></small></label>
       <p><button class="main" type="submit" data-i18n="gui.cfg.save"></button> <span class="muted" id="cfg-info"></span></p>
@@ -456,10 +458,13 @@ async function loadConfig() {
   f.relay_port.value = c.relay_port; f.veilid_port.value = c.veilid_port; f.relay_limit_mbit.value = c.relay_limit_mbit; f.relay_total_mbit.value = c.relay_total_mbit || ""; f.upload_limit_mbit.value = c.upload_limit_mbit || 0; f.download_limit_mbit.value = c.download_limit_mbit || 0;
   f.relay_public_url.value = c.relay_public_url || ""; f.max_sources.value = c.max_sources; f.max_uploads.value = c.max_uploads; f.hide_sizes.checked = !!c.hide_sizes; f.filter_protected.checked = !!c.filter_protected; f.sample_network.checked = !!c.sample_network; f.auto_update.checked = !!c.auto_update; f.beta_updates.checked = !!c.beta_updates;
   // Non ancora scelto: spento com'è davvero, a meno di arrivare dalle novità (proposto acceso).
-  const undecided = c.share_downloads == null;
-  f.share_downloads.checked = undecided ? NEWS_SETTINGS : c.share_downloads;
-  f.share_downloads.dataset.decided = !undecided || NEWS_SETTINGS ? "1" : "";
-  $("#share-dl").classList.toggle("new", undecided); $("#share-dl .tag").hidden = !undecided;
+  for (const [name, id] of SHARING) {
+    const undecided = c[name] == null, tag = $(`${id} .tag`);
+    f[name].checked = undecided ? NEWS_SETTINGS : c[name];
+    f[name].dataset.decided = !undecided || NEWS_SETTINGS ? "1" : "";
+    $(id).classList.toggle("new", undecided); tag.hidden = !undecided;
+  }
+  f.share_finished.disabled = !f.share_downloads.checked;
   f.language.value = c.language || "";
   f.dataset.gui = c.gui_port;
   const sv = await api("/servers");
@@ -478,7 +483,11 @@ async function waitRestart() {
     try { if ((await api("/status")).uptime_ms < waited) return; } catch (_) { /* sta ripartendo */ }
   }
 }
-$("#cfg [name=share_downloads]").onchange = (e) => { e.target.dataset.decided = "1"; };
+const SHARING = [["share_downloads", "#share-dl"], ["share_finished", "#share-done"]];
+for (const [name] of SHARING) $(`#cfg [name=${name}]`).onchange = (e) => {
+  e.target.dataset.decided = "1";
+  $("#cfg").share_finished.disabled = !$("#cfg").share_downloads.checked;
+};
 $("#cfg").onsubmit = async (e) => {
   e.preventDefault(); const f = e.target;
   const cfg = {
@@ -487,6 +496,7 @@ $("#cfg").onsubmit = async (e) => {
     relay_port: +f.relay_port.value, veilid_port: +f.veilid_port.value, relay_limit_mbit: +f.relay_limit_mbit.value, relay_total_mbit: f.relay_total_mbit.value ? +f.relay_total_mbit.value : null, upload_limit_mbit: +f.upload_limit_mbit.value || 0, download_limit_mbit: +f.download_limit_mbit.value || 0,
     relay_public_url: f.relay_public_url.value.trim() || null, gui_port: +(f.dataset.gui || 0), max_sources: +f.max_sources.value, max_uploads: +f.max_uploads.value, hide_sizes: f.hide_sizes.checked, filter_protected: f.filter_protected.checked, sample_network: f.sample_network.checked, auto_update: f.auto_update.checked, beta_updates: f.beta_updates.checked,
     share_downloads: f.share_downloads.dataset.decided ? f.share_downloads.checked : null,
+    share_finished: f.share_finished.dataset.decided ? f.share_finished.checked : null,
     language: f.language.value || null,
   };
   try {
@@ -517,7 +527,8 @@ function renderNews(st) {
   $("#news-cfg").onclick = async () => {
     NEWS_SETTINGS = true; $("#cfg-info").textContent = "";
     $("[data-tab=impostazioni]").click(); await loadConfig();
-    $("#share-dl").scrollIntoView({ block: "center" }); $("#cfg [name=share_downloads]").focus();
+    const first = SHARING.find(([, id]) => $(id).classList.contains("new")) || SHARING[0];
+    $(first[1]).scrollIntoView({ block: "center" }); $(`#cfg [name=${first[0]}]`).focus();
   };
 }
 
@@ -640,10 +651,10 @@ async function refresh() {
         : `<button class="small" data-report="${d.hash}" title="${esc(T("gui.dl.report_title"))}">${esc(T("gui.dl.report"))}</button>`;
       if (d.state === "errore") acts += `<button class="small" data-retry="${d.hash}">${esc(T("gui.dl.retry"))}</button>`;
       if (d.state === "fonti") acts += `<button class="small" data-retry="${d.hash}" title="${esc(d.error || "")}">${esc(T("gui.dl.retry_now"))}</button>`;
-      acts += `<button class="small" data-remove="${d.hash}" data-active="${active ? 1 : 0}">${esc(active ? T("gui.dl.cancel") : T("gui.dl.remove"))}</button>`;
+      acts += `<button class="small" data-remove="${d.hash}" data-kept="${d.kept ? esc(d.path || "") : ""}" data-active="${active ? 1 : 0}">${esc(active ? T("gui.dl.cancel") : T("gui.dl.remove"))}</button>`;
       const others = (d.names || []).filter(([n]) => n !== d.name);
       const namesLine = others.length ? `<div class="muted" style="font-size:12px">${esc(T("gui.dl.other_names", (d.names || []).map(([n, c]) => `${n} (${c})`).join(", ")))}</div>` : "";
-      db.insertAdjacentHTML("beforeend", `<tr><td>${esc(d.name)}${kindTag}${namesLine}<div class="hash">${d.hash}</div></td><td><span class="tag ${d.state}">${esc(stato(d.state))}</span></td><td><div class="bar"><b style="width:${d.state === "completato" ? 100 : pct}%"></b></div><div class="muted" style="font-size:12px;margin-top:4px">${detail}</div></td><td class="num">${d.partial_sources ? esc(T("gui.dl.sources_partial", d.sources - d.partial_sources, d.partial_sources)) : d.sources}</td><td><div class="actions">${acts}</div></td></tr>`);
+      db.insertAdjacentHTML("beforeend", `<tr><td>${esc(d.name)}${kindTag}${namesLine}<div class="hash">${d.hash}</div></td><td><span class="tag ${d.state}">${esc(stato(d.state))}</span>${d.kept ? ` <span class="tag" title="${esc(T("gui.dl.kept_title"))}">${esc(T("gui.dl.kept"))}</span>` : ""}</td><td><div class="bar"><b style="width:${d.state === "completato" ? 100 : pct}%"></b></div><div class="muted" style="font-size:12px;margin-top:4px">${detail}</div></td><td class="num">${d.partial_sources ? esc(T("gui.dl.sources_partial", d.sources - d.partial_sources, d.partial_sources)) : d.sources}</td><td><div class="actions">${acts}</div></td></tr>`);
     }
     db.querySelectorAll("[data-report]").forEach((b) => b.onclick = async () => {
       if (!confirm(T("gui.dl.report_confirm"))) return;
@@ -656,6 +667,7 @@ async function refresh() {
     });
     db.querySelectorAll("[data-remove]").forEach((b) => b.onclick = async () => {
       if (b.dataset.active === "1" && !confirm(T("gui.dl.cancel_confirm"))) return;
+      if (b.dataset.kept && !confirm(soleIn(b.dataset.kept) + T("gui.dl.remove_kept"))) return;
       await post("/downloads/remove", { hash: b.dataset.remove }); refresh();
     });
 

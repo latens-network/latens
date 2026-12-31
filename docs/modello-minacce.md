@@ -19,6 +19,7 @@ Latens rende difficile sapere **cosa** un utente condivide o scarica e **con chi
 | Ricerche | Nel catalogo locale | Nessuno: la ricerca non esce dal computer |
 | Teste e directory dei relay | Record della DHT di Veilid | Tutti i membri della rete (la chiave della rete è nell'app) |
 | Pseudonimo | Nelle teste e nei registri | Tutti i membri; non è legato all'IP dal protocollo |
+| Download finiti (dalla 0.5.5, solo se l'utente accetta) | Nel catalogo, sotto uno pseudonimo usato solo per i download e nuovo ogni mese | Tutti i membri vedono che qualcuno ha quel file; il protocollo non lega lo pseudonimo né all'IP né a quello delle condivisioni |
 
 ## Avversari
 
@@ -45,6 +46,7 @@ Latens rende difficile sapere **cosa** un utente condivide o scarica e **con chi
 | Chi spende due volte un gettone | Salta la coda più volte con lo stesso gettone | Registro dei gettoni spesi nella DHT | Il registro è scrivibile da tutti: il controllo è "al meglio". Accettato: un gettone fa solo passare davanti in coda |
 | Attaccante sulla rete locale | Prova a raggiungere l'interfaccia web o a manipolare UPnP | L'interfaccia ascolta solo su 127.0.0.1; token in un header personalizzato; controllo dell'header Host contro il DNS rebinding | Le mappature UPnP del router |
 | Pagina web malevola nel browser dell'utente | Prova a chiamare l'API locale | Il token in un header personalizzato impedisce le richieste da altre origini (CSRF); Host controllato | — |
+| Chi collega gli pseudonimi di un nodo (dalla 0.5.5) | Cerca di capire che lo pseudonimo delle condivisioni e quelli dei download sono della stessa persona | Un file compare tra 6 e 24 ore dopo la fine; all'avvio le teste escono a distanza di minuti; ogni casella postale risponde solo per i file del suo pseudonimo; un file che cambia pseudonimo resta nel vecchio ancora da uno a tre giorni | **Si accendono e si spengono insieme**, e la chiusura si vede subito: chi osserva per settimane può collegarli. I file rari passano da uno pseudonimo al successivo: chi ne vede passare più d'uno può collegare i due mesi. È il prezzo scelto per non perdere i file |
 | Software locale con i permessi dell'utente | Legge il token, le chiavi, il catalogo | Nessuna protezione contro il proprio utente (come ogni app) | Tutto. Su Linux con il pacchetto il servizio gira come utente `latens`; i file sono leggibili dal gruppo `latens` |
 | Provider del VPS (hypervisor) | Legge memoria, disco e processi della VM | Contratto e legge | Tutto, su quel nodo |
 | Avversario quantistico futuro | Decifra traffico registrato oggi | Dati e collegamento ai relay: scambio di chiavi ibrido X25519MLKEM768 | Rete dei messaggi Veilid (X25519 classico): richieste registrate oggi. Le firme (Ed25519) non sono post-quantistiche |
@@ -55,6 +57,7 @@ Latens rende difficile sapere **cosa** un utente condivide o scarica e **con chi
 - L'IP di chi fa da relay, che è pubblicato nella directory.
 - L'IP di un nodo verso i relay: ogni nodo prova direttamente i relay che conosce, quindi chi ne gestisce uno vede gli IP dei nodi accesi (non cosa fanno).
 - L'ora in cui un nodo si spegne.
+- Il fatto che chi copia un registro del catalogo stia copiando un registro (dalla 0.5.5 il riempimento è di 64 KB invece di 4 MB): il relay lo distingue da un file, ma non vede quale registro è.
 - Il contenuto del catalogo pubblico: nomi, dimensioni e hash delle release sono visibili a tutti i membri.
 - Un computer o un VPS compromesso.
 - La corrispondenza fra nome e contenuto di un file: il nome lo sceglie chi pubblica.

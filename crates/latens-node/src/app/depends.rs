@@ -102,13 +102,13 @@ impl App {
     /// Dopo ogni scansione delle condivisioni.
     pub(super) async fn update_depends(self: &Arc<Self>) {
         // Senza ancora il catalogo degli altri, tutto sembrerebbe solo nostro.
-        let me = self.identity.public();
+        let own = self.own_names();
         if !self
             .online_publishers
             .lock()
             .unwrap()
             .iter()
-            .any(|p| *p != me)
+            .any(|p| !own.contains(p))
         {
             return;
         }
@@ -130,6 +130,10 @@ impl App {
         for (p, f) in self.folders.lock().unwrap().iter() {
             add(&f.hash, &f.name, p, f.size);
         }
+        // Anche i download finiti che forniamo: stanno dove l'utente li ha scaricati.
+        for i in self.finished.items() {
+            add(&Some(i.hash), &i.name, &i.path, i.size);
+        }
         let app = self.clone();
         let shared = tokio::task::spawn_blocking(move || {
             for (h, s) in shared.iter_mut() {
@@ -141,7 +145,7 @@ impl App {
                         .catalog_db
                         .lock()
                         .unwrap()
-                        .others_with(hash.as_bytes(), &me)
+                        .others_with(hash.as_bytes(), &own)
                         .is_ok_and(|n| n == 0);
             }
             shared
@@ -152,9 +156,15 @@ impl App {
         };
         let roots: Vec<PathBuf> = {
             let c = self.config.lock().unwrap();
+            let kept = self.downloads.lock().unwrap();
+            let kept = kept
+                .iter()
+                .filter(|d| d.keep)
+                .filter_map(|d| d.path.as_ref());
             c.shared_folders
                 .iter()
                 .chain(&c.published_folders)
+                .chain(kept)
                 .cloned()
                 .collect()
         };

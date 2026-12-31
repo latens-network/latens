@@ -54,12 +54,24 @@ per ciò che pubblichi tu. Se qualcuno collega a te lo pseudonimo di un mese, no
 
 **Quanti ne restano.** Ripubblicare gli stessi file con uno pseudonimo nuovo lo collegherebbe a quello
 vecchio: l'elenco sarebbe identico. Quindi ogni pseudonimo tiene i suoi file e invecchia con loro. Ma
-ognuno costa traffico a tutta la rete, per cui se ne tengono **al massimo 3**. Quando il più vecchio
-scade:
+ognuno costa traffico a tutta la rete, per cui se ne tengono **al massimo 2**: quello del mese e quello di
+prima. Quando ne comincia uno nuovo, ogni file di quello di prima riceve un giorno a caso nei 25 seguenti:
 
-- i file che hanno almeno altre due fonti complete escono dal catalogo;
-- quelli rari passano allo pseudonimo di quel momento, uno per volta e in giorni diversi. È una piccola
-  perdita di riservatezza, in cambio della sopravvivenza del file.
+- se in quel momento ha almeno altre due fonti complete, esce dal catalogo;
+- se è raro passa allo pseudonimo attuale, e lascia quello di prima da uno a tre giorni dopo, perché la
+  sparizione dall'uno e la comparsa nell'altro non coincidano. È una piccola perdita di riservatezza, in
+  cambio della sopravvivenza del file. Non resta mai fuori dal catalogo.
+
+Se le altre fonti di un file uscito spariscono, il file torna. Finito il mese, quello di prima è vuoto e si
+chiude. Uno pseudonimo nuovo comincia solo se c'è un download nuovo da metterci.
+
+**Caselle postali separate.** Ogni pseudonimo ha la sua, che risponde solo per i suoi file. Se rispondesse
+per tutto ciò che il nodo fornisce, basterebbe una domanda per collegarli. I registri dei propri pseudonimi
+il nodo li tiene e li serve anche come copie, come fa con quelli di chiunque: se mancassero solo quelli, si
+capirebbe di chi sono.
+
+**Quando smette.** Se l'utente toglie il download dalla lista, sposta, cambia o cancella il file, o spegne la
+funzione. Un file che non si trova più resta nel catalogo ancora mezz'ora, per i dischi esterni e di rete.
 
 **Quando compare.** Non subito: a un momento a caso tra 6 e 24 ore dopo la fine. L'ora in cui un file
 compare nel catalogo non deve dire quando l'hai scaricato. Nel frattempo lo fornisci già a chi lo
@@ -198,12 +210,13 @@ Il riempimento lo decide chi scarica (`padded_total` in `session.rs`): ridurlo p
 il protocollo e funziona anche con i nodi vecchi. Si perde questo: il relay distingue la copia di un registro
 dal download di un file. Non vede quale registro.
 
-**Da decidere:** quanti pseudonimi e se ridurre il riempimento dei registri.
+**Deciso (31/12/2026):** registri riempiti a passi di 64 KB, 2 pseudonimi per nodo. Stima: circa +15%. Da
+confermare con una quarta misura.
 
 ## 8. Deciso (30/12/2026)
 
 - Riquadro delle novità con *Accetta tutto* e *Vai a Impostazioni*; prima della scelta non cambia niente.
-- Pseudonimo dei download nuovo ogni mese, al massimo 3 per nodo, se la misura lo permette.
+- Pseudonimo dei download nuovo ogni mese, al massimo 2 per nodo (31/12/2026; prima erano 3).
 - La sopravvivenza delle release ha la precedenza: alla scadenza i file rari passano allo pseudonimo di
   quel momento.
 

@@ -12,6 +12,7 @@ use latens::{catalog::ContentKind, proto::Bytes32};
 use serde::{Deserialize, Serialize};
 
 use super::{now_secs, App};
+use crate::catalog::Identity;
 use crate::catalog_db::Applied;
 use crate::feed::{build_blocks, Block, Op, MAX_BLOCK_BYTES};
 use crate::heads::{self, Head};
@@ -116,6 +117,14 @@ pub struct LocalFeed {
     pub format: u8,
 }
 
+/// Le voci che un registro deve avere.
+#[derive(Default)]
+pub(super) struct Wanted {
+    pub entries: BTreeMap<String, (u8, u64, String)>,
+    pub sha: BTreeMap<String, String>,
+    pub flags: BTreeMap<String, u32>,
+}
+
 impl LocalFeed {
     pub fn load(dir: &std::path::Path) -> Self {
         std::fs::read(dir.join(FEED_FILE))
@@ -124,7 +133,7 @@ impl LocalFeed {
             .unwrap_or_default()
     }
 
-    fn save(&self, dir: &std::path::Path) {
+    pub(super) fn save(&self, dir: &std::path::Path) {
         if let Ok(b) = serde_json::to_vec(self) {
             let _ = std::fs::write(dir.join(FEED_FILE), b);
         }
@@ -200,12 +209,58 @@ impl App {
             }
         }
         flag_map.retain(|h, _| wanted.contains_key(h));
+        let mut feed = self.feed.lock().unwrap().clone();
+        let wanted = Wanted {
+            entries: wanted,
+            sha: shas,
+            flags: flag_map,
+        };
+        let Some((old, new)) = self.write_feed(&self.identity, &mut feed, wanted).await? else {
+            return Ok(());
+        };
+        for h in old {
+            self.stop_providing(Hash::from_bytes(h));
+        }
+        for b in &new {
+            // Blocco del proprio registro: pubblico, si serve dalla casella postale.
+            self.provide_with(
+                Hash::from_bytes(b.hash()),
+                b.encode().len() as u64,
+                String::new(),
+                ContentKind::File,
+                false,
+                false,
+                true,
+            );
+            // Anche noi cerchiamo nel nostro catalogo.
+            let db = self.catalog_db.lock().unwrap();
+            let _ = db.heartbeat(&b.publisher, now_secs(), true);
+            drop(db);
+            let _ = self.catalog_db.lock().unwrap().apply_block(b, now_secs());
+        }
+        feed.save(&self.data_dir);
+        *self.feed.lock().unwrap() = feed;
+        self.publish_own_head().await
+    }
+
+    /// Mette in un registro le voci volute: firma i blocchi con ciò che è cambiato e li tiene nello
+    /// store. Restituisce i blocchi da non servire più e quelli nuovi; `None` se non cambia nulla.
+    pub(super) async fn write_feed(
+        &self,
+        identity: &Identity,
+        feed: &mut LocalFeed,
+        wanted: Wanted,
+    ) -> Result<Option<(Vec<Bytes32>, Vec<Block>)>> {
+        let Wanted {
+            entries: wanted,
+            sha: shas,
+            flags: flag_map,
+        } = wanted;
         let flag_of = |h: &str| flag_map.get(h).copied().unwrap_or(0);
         let sha_bytes = |h: &str| {
             shas.get(h)
                 .and_then(|s| crate::catalog_db::parse_hash_query(s))
         };
-        let mut feed = self.feed.lock().unwrap().clone();
         let mut ops = Vec::new();
         for (h, (kind, size, name)) in &wanted {
             if feed.entries.get(h) != Some(&(*kind, *size, name.clone()))
@@ -240,12 +295,12 @@ impl App {
         // i blocchi vecchi gli altri non li sanno leggere, si riparte da una fotografia.
         let old_format = feed.seq > 0 && feed.format != crate::feed::FEED_VERSION;
         if ops.is_empty() && feed.seq > 0 && !old_format {
-            return Ok(());
+            return Ok(None);
         }
         // Niente da pubblicare e nessun registro: non si crea un blocco vuoto che tutti
         // dovrebbero poi copiare (la testa resta senza ultimo blocco).
         if wanted.is_empty() && feed.seq == 0 {
-            return Ok(());
+            return Ok(None);
         }
         // Troppe voci tolte o troppi blocchi: si riparte da una fotografia completa.
         let snapshot = feed.seq == 0
@@ -273,55 +328,36 @@ impl App {
         };
         let prev = if snapshot { None } else { feed.last_block };
         let blocks = build_blocks(
-            &self.identity,
+            identity,
             feed.seq + 1,
             prev,
             presence::slot_start(now),
             snapshot,
             ops,
         )?;
+        let mut old = Vec::new();
         if snapshot {
             // I blocchi vecchi non servono più a nessuno.
-            for old in std::mem::take(&mut feed.blocks) {
-                self.stop_providing(Hash::from_bytes(old));
-            }
+            old = std::mem::take(&mut feed.blocks);
             feed.removed_since_snapshot = 0;
         } else {
             feed.removed_since_snapshot += removed;
         }
         for b in &blocks {
-            let bytes = b.encode();
-            let tag = self.store.add_bytes(bytes.clone()).await?;
+            let tag = self.store.add_bytes(b.encode()).await?;
             anyhow::ensure!(*tag.hash.as_bytes() == b.hash(), "hash del blocco diverso");
-            // Blocco del proprio registro: pubblico, si serve dalla casella postale.
-            self.provide_with(
-                tag.hash,
-                bytes.len() as u64,
-                String::new(),
-                ContentKind::File,
-                false,
-                false,
-                true,
-            );
             feed.blocks.push(b.hash());
             if b.snapshot {
                 feed.snapshot = Some((b.seq, b.hash()));
             }
             feed.seq = b.seq;
             feed.last_block = Some(b.hash());
-            // Anche noi cerchiamo nel nostro catalogo.
-            let db = self.catalog_db.lock().unwrap();
-            let _ = db.heartbeat(&b.publisher, now, true);
-            drop(db);
-            let _ = self.catalog_db.lock().unwrap().apply_block(b, now);
         }
         feed.entries = wanted;
         feed.format = crate::feed::FEED_VERSION;
         feed.sha = shas;
         feed.flags = flag_map;
-        feed.save(&self.data_dir);
-        *self.feed.lock().unwrap() = feed;
-        self.publish_own_head().await
+        Ok(Some((old, blocks)))
     }
 
     /// Scrive la nostra testa (segnale di vita incluso). Finché il nodo non può ancora
@@ -599,6 +635,7 @@ impl App {
         let (all, failed, foreign) = heads::read_all(&control, now, 8).await;
         let seen = all.len();
         let me = self.identity.public();
+        let own = self.own_names();
         // La nostra testa manca, o al suo posto ce n'è una nostra superata (per esempio quella di
         // una chiusura, rimessa lì da qualcuno): in entrambi i casi va riscritta.
         let own_missing = failed == 0
@@ -670,7 +707,9 @@ impl App {
         };
         let online: Vec<_> = all
             .iter()
-            .filter(|h| h.online && h.publisher != me && established.contains(&h.publisher))
+            .filter(|h| {
+                h.online && !own.contains(&h.publisher) && established.contains(&h.publisher)
+            })
             .collect();
         let (mut versions, mut versions_failed) = (
             std::collections::BTreeMap::new(),
@@ -861,7 +900,9 @@ impl App {
         // chiederli a tutti ogni volta costava una lettura in rete per casella e, quasi sempre,
         // un rifiuto.
         let control = self.control.get().cloned().context("rete non pronta")?;
-        let author: Vec<Vec<u8>> = match heads::inbox_in(&head.ext).filter(|_| head.online) {
+        // I blocchi dei nostri pseudonimi dei download sono già nello store.
+        let ask = head.online && !self.own_names().contains(&head.publisher);
+        let author: Vec<Vec<u8>> = match heads::inbox_in(&head.ext).filter(|_| ask) {
             Some(b) => self.inbox_routes_of(&control, vec![b]).await,
             None => Vec::new(),
         };

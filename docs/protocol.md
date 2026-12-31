@@ -24,6 +24,9 @@ within 25% of the available disk space, and **searches happen there**: no query 
 Size, kind and SHA-256 belong to the source that declares them. Every downloaded piece is checked
 against the BLAKE3 hash, and a file searched by SHA-256 is recomputed and discarded if it differs.
 
+Blocks are only a few KB, and every node copies them all: since 0.5.5 their transfers are padded to steps of
+64 KiB, not 4 MiB like files. The relay can tell that a register is being copied, not which one.
+
 A node acting as a relay appears in the catalogue only at the start of a two-hour slot, together
 with others, so that its pseudonym and its public IP do not appear at the same moment.
 
@@ -54,6 +57,23 @@ catalogue and no pseudonym is involved. It needs the user's consent, and is off 
 - A node that already has a complete source looks for other downloaders with a request of version 7, which
   complete sources ignore. Earlier versions ignore it too, and answer "busy" to a partial offer.
 - Files above roughly 800 GB do not exchange pieces: the map would not fit in a message.
+
+### Finished downloads
+
+Since 0.5.5, and only with the user's consent, a node goes on providing a file it has finished downloading, for
+as long as the file stays where it was saved, unchanged, and in the download list. At first it only answers in
+the request table. After a random delay of 6 to 24 hours the file also enters the catalogue.
+
+- It is listed under a **download pseudonym**: a separate identity with its own proof of work, register, head
+  and mailbox. A new one starts about every month; a node keeps at most two, the current one and the previous.
+- During the month each file of the previous pseudonym leaves it at a random moment. If at least two other
+  complete sources are in the catalogue, it is no longer listed; otherwise it joins the current pseudonym
+  and leaves the old one one to three days later. If the other sources disappear, it comes back.
+- Each mailbox answers only for the files of its own pseudonym, so that asking one about the files of another
+  reveals nothing.
+- After a start, the head of a download pseudonym is written up to 15 minutes after the main one. It carries
+  no signed lists and no test-version markers.
+- For everyone else these are ordinary pseudonyms: earlier versions need no change.
 
 ## Relay directory and dynamic IPs
 

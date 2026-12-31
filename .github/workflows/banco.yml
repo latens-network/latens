@@ -58,8 +58,13 @@ jobs:
         run: |
           cd sim/testbed
           sudo BIN_OLD=/tmp/tv/debug/latens PYTHONUNBUFFERED=1 python3 parziali.py /tmp/latens-banco /tmp/parziali
+      - name: Download finiti che restano disponibili
+        if: always()
+        run: |
+          cd sim/testbed
+          sudo PYTHONUNBUFFERED=1 python3 scaricati.py /tmp/latens-banco /tmp/scaricati
       - if: always()
-        run: sudo tar czf /tmp/log.tgz $(sudo find /tmp/parziali -name 'nodo.log')
+        run: sudo tar czf /tmp/log.tgz $(sudo find /tmp/parziali /tmp/scaricati -name 'nodo.log')
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "log-parziali-${{ matrix.giro }}", path: /tmp/log.tgz }
@@ -75,5 +80,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with: { cache-on-failure: true }
-      - run: 'cargo test -p latens-node --lib -- space:: pieces:: depends::'
+      - run: 'cargo test -p latens-node --lib -- space:: pieces:: depends:: finished::'
       - run: cargo test -p latens-node --test parziali

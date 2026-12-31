@@ -2,7 +2,7 @@
 //! cercato senza rete. Schema compatto: hash e pseudonimi compaiono una volta sola, le fonti
 //! usano numeri interni, i nomi uguali sono salvati una volta sola.
 
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 use anyhow::{bail, Context, Result};
 use latens::proto::Bytes32;
@@ -980,17 +980,15 @@ impl CatalogDb {
     }
 
     /// Quanti altri dichiarano questo contenuto, accesi o spenti (chi è spento può tornare).
-    pub fn others_with(&self, hash: &Bytes32, me: &Bytes32) -> Result<u64> {
-        Ok(self
-            .conn
-            .prepare_cached(
-                "SELECT COUNT(*) FROM sources s
+    pub fn others_with(&self, hash: &Bytes32, own: &HashSet<Bytes32>) -> Result<u64> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT p.pubkey FROM sources s
                  JOIN releases r ON r.id = s.release JOIN publishers p ON p.id = s.publisher
-                 WHERE r.hk = ?2 AND r.hash = ?1 AND p.blocked = 0 AND p.pubkey <> ?3",
-            )?
-            .query_row(params![&hash[..], hk(hash), &me[..]], |r| {
-                r.get::<_, i64>(0)
-            })? as u64)
+                 WHERE r.hk = ?2 AND r.hash = ?1 AND p.blocked = 0",
+        )?;
+        let rows = stmt.query_map(params![&hash[..], hk(hash)], |r| r.get::<_, Vec<u8>>(0))?;
+        let mine = |k: &[u8]| Bytes32::try_from(k).is_ok_and(|k| own.contains(&k));
+        Ok(rows.flatten().filter(|k| !mine(k)).count() as u64)
     }
 
     /// Pubblicatori vivi (non bloccati) di un contenuto: per la reputazione locale.

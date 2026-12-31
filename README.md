@@ -59,8 +59,12 @@ The interface opens in your browser. Files, addresses and figures in these pictu
   several sources at once.
 - **Downloaders help each other.** If you accept it, while you download a file others can take from you the
   pieces you already have, and you can take theirs. A download can finish even after the original source has
-  gone, as long as those downloading hold every piece between them. The file does not enter the catalogue, and
-  you stop offering it when it is complete. Everyone who takes part needs version 0.5.0 or later.
+  gone, as long as those downloading hold every piece between them. Everyone who takes part needs version
+  0.5.0 or later.
+- **Releases outlive whoever published them.** From version 0.5.5, if you accept it, others can also
+  download a file from you after you have finished it, from the folder it is in. A few hours later it enters
+  the catalogue, under a pseudonym that is used only for downloads and changes every month. Only that file is
+  shared, never the folder.
 - **Relays are rewarded.** A node that stays reachable as a relay earns anonymous tokens, which let its
   downloads go first when a source has a queue. Whoever receives a token cannot tell which node earned it.
   Tokens are used once the network has at least 20 relays; those who have none still get their turn.
@@ -89,8 +93,15 @@ The interface opens in your browser. Files, addresses and figures in these pictu
 - **The catalogue is public, and can be recorded forever.** Names, sizes and hashes are visible to
   everyone. Anyone can keep a history of them, with their dates, **even after you stop sharing**: assume
   that somebody does. Going from that history to the person is difficult, because entries carry only a
-  pseudonym and downloads do not appear in it at all, but the pseudonym stays the same over time. Do not
-  put personal data in the name of a public file.
+  pseudonym, but the pseudonym of what you share stays the same over time. Do not put personal data in the
+  name of a public file.
+- **Finished downloads appear in the catalogue, if you accept it.** Everyone can then see that somebody has
+  those files, and download them from that node. They are listed under a separate pseudonym, new every month,
+  and not before 6 hours after the download ends. This is not a wall: all the pseudonyms of a node go online
+  and offline together, so somebody who watches the network for weeks may suspect that they belong together,
+  and rare files pass from one month's pseudonym to the next so that they are not lost. In many countries
+  providing a file is treated differently from downloading it. Until you choose, this is off; you can turn it
+  off in *Settings*, or stop with a single file by removing it from the download list.
 - **Timing gives information away.** Closing the program is visible at once. Those who switch on and
   off every day are easier to link to their pseudonym than those who stay on.
 - **A name proves nothing.** A file may not be what its name says. Reports stay on your own computer.

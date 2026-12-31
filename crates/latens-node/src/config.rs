@@ -83,6 +83,9 @@ pub struct Config {
     /// Fornisce agli altri i pezzi di quello che sta scaricando; `None` = non ha ancora scelto, e
     /// tutto resta com'era prima di questa funzione.
     pub share_downloads: Option<bool>,
+    /// Continua a fornire il file quando il download è finito, e lo mette nel catalogo. Vale solo
+    /// con `share_downloads`; `None` = non ha ancora scelto.
+    pub share_finished: Option<bool>,
 }
 
 /// Un ente che firma liste di hash.
@@ -140,6 +143,7 @@ impl Default for Config {
             auto_update: None,
             beta_updates: false,
             share_downloads: None,
+            share_finished: None,
         }
     }
 }

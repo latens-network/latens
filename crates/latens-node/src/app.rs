@@ -4,6 +4,7 @@
 mod depends;
 mod disk;
 pub mod feed_sync;
+mod finished;
 pub mod lists_sync;
 pub mod partials;
 pub mod review;
@@ -228,6 +229,8 @@ pub struct Download {
     pub added: u64,
     /// Cominciato dopo aver accettato di fornire quello che si scarica.
     share: bool,
+    /// Come sopra, per il file finito: resta disponibile ed entra nel catalogo.
+    keep: bool,
     /// Tentativi andati a vuoto di fila, e quando parte il prossimo (secondi Unix).
     waits: u32,
     retry_at: Option<u64>,
@@ -237,8 +240,9 @@ pub struct Download {
 /// Fonti del catalogo a cui mandare direttamente la richiesta di un download.
 /// Per quanto si riusa una route letta da una casella postale.
 const INBOX_ROUTE_CACHE_SECS: u64 = 10 * 60;
-/// Altri nodi a cui chiedere i blocchi di un registro, oltre all'autore.
-const FEED_COPIERS: usize = 3;
+/// Altri nodi a cui chiedere i blocchi di un registro, oltre all'autore: gli pseudonimi dei
+/// download non hanno le copie, quindi più di uno o due.
+const FEED_COPIERS: usize = 6;
 const DIRECT_SOURCES: usize = 5;
 
 /// Il file passa dallo store (cartella dati) e poi va nella cartella dei download (spostato, se il
@@ -282,6 +286,8 @@ pub struct DownloadView {
     pub error: Option<String>,
     pub path: Option<String>,
     pub reported: bool,
+    /// Finito, e ancora fornito agli altri.
+    pub kept: bool,
     /// Secondi al prossimo tentativo (stato "fonti").
     pub retry_in: Option<u64>,
     /// Nomi usati dalle fonti nel catalogo locale, con quante fonti usano ciascuno.
@@ -308,6 +314,8 @@ struct SavedDownload {
     wanted_sha: Option<String>,
     #[serde(default)]
     share: bool,
+    #[serde(default)]
+    keep: bool,
 }
 
 /// Un contenuto servito: il compito principale (annunci) e quello che risponde alle richieste.
@@ -453,6 +461,8 @@ pub struct App {
     pub catalog_status: Mutex<feed_sync::CatalogStatus>,
     /// Liste firmate degli enti e loro annunci.
     pub lists: Mutex<lists_sync::ListsState>,
+    /// Download finiti che restano disponibili agli altri.
+    finished: finished::Finished,
 }
 
 /// Relay di avvio da usare con questa configurazione.
@@ -575,6 +585,7 @@ impl App {
             catalog_status: Mutex::new(Default::default()),
             lists: Mutex::new(Default::default()),
             scan_lock: tokio::sync::Mutex::new(()),
+            finished: finished::Finished::load(&data_dir_for_private),
         });
 
         app.init_lists().await;
@@ -599,6 +610,7 @@ impl App {
         tokio::spawn(app.clone().sampling_loop());
         tokio::spawn(app.clone().update_loop());
         tokio::spawn(app.clone().partials_loop());
+        tokio::spawn(app.clone().finished_loop());
         Ok(app)
     }
 
@@ -1139,7 +1151,9 @@ impl App {
             return;
         };
         // Segnale "spento": le nostre release risultano subito non scaricabili.
-        let _ = tokio::time::timeout(Duration::from_secs(10), self.publish_closing(&control)).await;
+        let closing =
+            async { tokio::join!(self.publish_closing(&control), self.close_names(&control)) };
+        let _ = tokio::time::timeout(Duration::from_secs(10), closing).await;
         let all: Vec<Announced> = self
             .announced
             .lock()
@@ -1738,7 +1752,11 @@ impl App {
         kind: DlKind,
         wanted_sha: Option<Bytes32>,
     ) {
-        let share = self.config.lock().unwrap().share_downloads == Some(true);
+        let share = {
+            let c = self.config.lock().unwrap();
+            let share = c.share_downloads == Some(true);
+            (share, share && c.share_finished == Some(true))
+        };
         self.enqueue_with(hash, name, kind, wanted_sha, share)
     }
 
@@ -1748,7 +1766,7 @@ impl App {
         name: String,
         kind: DlKind,
         wanted_sha: Option<Bytes32>,
-        share: bool,
+        (share, keep): (bool, bool),
     ) {
         {
             let mut dl = self.downloads.lock().unwrap();
@@ -1770,6 +1788,7 @@ impl App {
                 path: None,
                 added: now(),
                 share,
+                keep,
                 waits: 0,
                 retry_at: None,
                 task: None,
@@ -1811,7 +1830,12 @@ impl App {
                 .iter()
                 .find(|d| d.hash == hash)
                 .with_context(|| crate::tr!("cli.app.download_non_trovato"))?;
-            (d.name.clone(), d.kind.clone(), d.wanted_sha, d.share)
+            (
+                d.name.clone(),
+                d.kind.clone(),
+                d.wanted_sha,
+                (d.share, d.keep),
+            )
         };
         // Un tentativo programmato (stato "fonti") va annullato, o partirebbe due volte.
         self.downloads.lock().unwrap().retain(|d| {
@@ -1843,6 +1867,7 @@ impl App {
             t.abort();
         }
         let _ = std::fs::remove_file(self.layout_path(hash));
+        self.finished.forget(hash);
         self.save_downloads();
         let (me, kind) = (self.clone(), removed.kind.content());
         tokio::spawn(async move { me.free_download(hash, kind).await });
@@ -1884,10 +1909,10 @@ impl App {
                 .unwrap_or_default();
             crate::control::count("direct_publishers", publishers.len());
             let known = self.inboxes.lock().unwrap();
-            let me = self.identity.public();
+            let own = self.own_names();
             publishers
                 .iter()
-                .filter(|p| **p != me)
+                .filter(|p| !own.contains(*p))
                 .filter_map(|p| Some((*p, *known.get(p)?)))
                 .collect()
         };
@@ -1985,13 +2010,13 @@ impl App {
     /// quando l'autore non risponde (chi ha copiato il registro lo serve). Prima quelle di
     /// cui si ha già il percorso: non costano una lettura in rete.
     pub(crate) fn feed_copier_boxes(&self, author: &Bytes32) -> Vec<Bytes32> {
-        let me = self.identity.public();
+        let own = self.own_names();
         let mut others: Vec<Bytes32> = {
             let known = self.inboxes.lock().unwrap();
             let online = self.online_publishers.lock().unwrap();
             online
                 .iter()
-                .filter(|p| *p != author && **p != me)
+                .filter(|p| *p != author && !own.contains(*p))
                 .filter_map(|p| known.get(p).copied())
                 .collect()
         };
@@ -2219,6 +2244,7 @@ impl App {
                     }
                     d.path = Some(out);
                 }
+                self.finished.changed.notify_one();
             }
             Err(e) if fetch_failed.load(Ordering::Relaxed) => {
                 // Le fonti non concordano sul tipo: al prossimo tentativo si prova l'altro.
@@ -2469,6 +2495,7 @@ impl App {
                 error: d.error.clone(),
                 path: d.path.as_ref().map(|p| p.display().to_string()),
                 reported: self.reputation.is_reported(d.hash.as_bytes()),
+                kept: self.is_kept(&d.hash.to_hex()),
                 retry_in: d.retry_at.map(|t| t.saturating_sub(now())),
                 names: Vec::new(),
                 rate_bps: 0,
@@ -2533,6 +2560,7 @@ impl App {
                 publishers: self.publishers_of(d.hash).iter().map(|p| hex(p)).collect(),
                 wanted_sha: d.wanted_sha.map(|s| hex(&s)),
                 share: d.share,
+                keep: d.keep,
             })
             .collect();
         if let Ok(json) = serde_json::to_vec_pretty(&saved) {
@@ -2568,13 +2596,14 @@ impl App {
                     path: s.path,
                     added: 0,
                     share: s.share,
+                    keep: s.keep,
                     waits: 0,
                     retry_at: None,
                     task: None,
                 });
             } else {
                 let wanted = s.wanted_sha.as_deref().and_then(unhex32);
-                self.enqueue_with(hash, s.name, s.kind, wanted, s.share);
+                self.enqueue_with(hash, s.name, s.kind, wanted, (s.share, s.keep));
             }
         }
     }

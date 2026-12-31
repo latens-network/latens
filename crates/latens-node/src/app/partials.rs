@@ -1,5 +1,5 @@
 //! Chi scarica fornisce anche: i pezzi già arrivati di un download si offrono a chi sta
-//! scaricando la stessa cosa. Niente entra nel catalogo.
+//! scaricando la stessa cosa. Niente entra nel catalogo: del file finito si occupa `finished`.
 //!
 //! È una funzione che cambia cosa Latens fa per conto dell'utente: resta spenta finché lui non
 //! la accetta dal riquadro delle novità o dalle impostazioni ([`App::news`]).
@@ -21,7 +21,10 @@ use crate::{
 const TICK: Duration = Duration::from_secs(5);
 
 /// Versioni con novità da accettare, dalla più recente: i testi sono `gui.news.<versione>.*`.
-const NEWS: &[(&str, fn(&Config) -> bool)] = &[("0.5.0", |c| c.share_downloads.is_none())];
+const NEWS: &[(&str, fn(&Config) -> bool)] = &[
+    ("0.5.5", |c| c.share_finished.is_none()),
+    ("0.5.0", |c| c.share_downloads.is_none()),
+];
 
 /// Un download i cui pezzi vengono offerti adesso.
 pub(super) struct Offered {
@@ -44,6 +47,7 @@ impl App {
     pub fn accept_news(&self) -> Result<()> {
         let mut c = self.config.lock().unwrap();
         c.share_downloads.get_or_insert(true);
+        c.share_finished.get_or_insert(true);
         c.save(&self.data_dir)
     }
 

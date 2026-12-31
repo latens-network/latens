@@ -149,3 +149,32 @@ async fn caso(table: bool) {
     serve.abort();
     run.abort();
 }
+
+/// Due pseudonimi sullo stesso nodo: la casella di uno non risponde per i file dell'altro, o
+/// chiunque potrebbe collegarli chiedendo.
+#[tokio::test(flavor = "multi_thread")]
+async fn ogni_casella_risponde_solo_per_il_suo_pseudonimo() {
+    let control = Control::Mem(MemControl::default());
+    let file = [7u8; 32];
+    let (main, own) = (latens_node::control::MAIN_INBOX, 12345);
+    let bucket = latens::proto::request_bucket(&file);
+    let sealed = latens::proto::seal(
+        &latens::proto::table_keys(&file).seal_key,
+        b"richiesta",
+        [1; 24],
+    );
+    let mut routes = Vec::new();
+    let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    for (dir, scope) in dirs.iter().zip([main, own]) {
+        let ib = Arc::new(Inbox::load_or_create(dir.path(), scope).unwrap());
+        let (tx, rx) = tokio::sync::watch::channel(true);
+        std::mem::forget(tx);
+        tokio::spawn(ib.clone().run(control.clone(), rx));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        routes.push(inbox::lookup(&control, &ib.public()).await.unwrap());
+    }
+    let mut got = control.listen_local(&file, own);
+    assert!(!inbox::send(&control, &routes[0], bucket, sealed.clone()).await);
+    assert!(inbox::send(&control, &routes[1], bucket, sealed.clone()).await);
+    assert_eq!(got.recv().await.unwrap(), sealed);
+}

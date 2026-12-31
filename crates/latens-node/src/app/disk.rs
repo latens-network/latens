@@ -21,6 +21,7 @@ impl App {
             .unwrap()
             .iter()
             .map(|(h, p)| (*h, p.announced.clone().unwrap_or(ContentKind::File)))
+            .chain(self.finished.serving())
             .collect();
         // Il blocco di riempimento serve a ogni fornitore.
         let mut set = HashSet::from([padding_hash()]);
@@ -74,8 +75,10 @@ impl App {
         let mut keep = self.served().await;
         let missing = self.incomplete_exports().await;
         keep.extend(
-            self.of_downloads(|d| d.state != DlState::Completato || missing.contains(&d.hash))
-                .await,
+            self.of_downloads(|d| {
+                d.state != DlState::Completato || d.keep || missing.contains(&d.hash)
+            })
+            .await,
         );
         let free: Vec<(Hash, u64)> = owned
             .into_iter()

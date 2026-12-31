@@ -946,6 +946,7 @@ async fn set_config(
         cfg.disabled_lists = cur.disabled_lists.clone();
         // Chi salva altro senza aver visto le novità non le ha scelte.
         cfg.share_downloads = cfg.share_downloads.or(cur.share_downloads);
+        cfg.share_finished = cfg.share_finished.or(cur.share_finished);
     }
     cfg.servers = crate::servers::to_config(cfg.servers.as_deref().unwrap_or_default())
         .map_err(|line| err(crate::tr!("cli.web.bad_server", line)))?;
