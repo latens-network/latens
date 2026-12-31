@@ -33,6 +33,11 @@ fn entry(id: &Identity, k: u64) -> Op {
     }
 }
 
+/// Pseudonimi di questo nodo: i loro registri non si copiano da sé stessi.
+pub(super) static OWN: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashSet<latens::proto::Bytes32>>,
+> = std::sync::LazyLock::new(Default::default);
+
 impl App {
     pub(super) fn start_extra(self: &Arc<Self>) {
         let n: usize = crate::control::diag_env("LATENS_PSEUDONIMI")
@@ -53,6 +58,7 @@ impl App {
         let dir = self.data_dir.join(format!("extra{k}"));
         std::fs::create_dir_all(&dir)?;
         let id = Arc::new(Identity::load_or_create(&dir)?);
+        OWN.lock().unwrap().insert(id.public());
         let i = id.clone();
         crate::relays::long_work(move || {
             i.pow();

@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  prova-breve:
+  compila:
     runs-on: ubuntu-24.04
     env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     timeout-minutes: 90
@@ -18,14 +18,25 @@ jobs:
       - run: cargo build -p latens-node --bin latens --features diagnostica
       - uses: actions/upload-artifact@v4
         with: { name: latens, path: target/debug/latens }
-      - name: 10 nodi con 3 pseudonimi in più, 24 minuti
+  prova-breve:
+    needs: compila
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y iproute2 iptables curl
+      - uses: actions/download-artifact@v4
+        with: { name: latens, path: /tmp/bin }
+      - run: chmod +x /tmp/bin/latens
+      - name: 10 nodi con 3 pseudonimi in più, 57 minuti
         run: |
           cd sim/testbed
-          sudo LATENS_VEILID_STATS=300 LATENS_PSEUDONIMI=3 PYTHONUNBUFFERED=1 python3 testbed.py run --bin ../../target/debug/latens --nodes 10 --hours 0.4 --no-netem --out /tmp/tb
+          sudo LATENS_VEILID_STATS=300 LATENS_PSEUDONIMI=3 PYTHONUNBUFFERED=1 python3 testbed.py run --bin /tmp/bin/latens --nodes 10 --hours 0.95 --no-netem --out /tmp/tb
           sudo grep -h "\[extra" /tmp/tb/nodo*/nodo.log | sort | uniq -c | head || true
+          sudo grep -h 'inbox not updated' /tmp/tb/nodo*/nodo.log | sort | uniq -c | sort -rn | head -5 || true
           sudo python3 esito.py /tmp/tb 40
   misura:
-    needs: prova-breve
+    needs: compila
     runs-on: ubuntu-24.04
     timeout-minutes: 280
     strategy:
@@ -36,11 +47,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y iproute2 iptables curl
       - uses: actions/download-artifact@v4
         with: { name: latens, path: /tmp/bin }
-      - name: 30 nodi, 3 ore e mezza
+      - name: 30 nodi, 2 ore e mezza
         run: |
           chmod +x /tmp/bin/latens; cd sim/testbed
           (while sleep 600; do uptime; free -m | sed -n 2p; done) &
-          sudo LATENS_VEILID_STATS=300 LATENS_PSEUDONIMI=${{ matrix.pseudonimi }} PYTHONUNBUFFERED=1 python3 testbed.py run --bin /tmp/bin/latens --nodes 30 --hours 3.5 --stagger 2 --seed ${{ matrix.seme }} --no-netem --out /tmp/tb
+          sudo LATENS_VEILID_STATS=300 LATENS_PSEUDONIMI=${{ matrix.pseudonimi }} PYTHONUNBUFFERED=1 python3 testbed.py run --bin /tmp/bin/latens --nodes 30 --hours 2.5 --stagger 2 --seed ${{ matrix.seme }} --no-netem --out /tmp/tb
           sudo python3 esito.py /tmp/tb $((30 * (1 + ${{ matrix.pseudonimi }})))
       - if: always()
         run: sudo tar czf /tmp/dati.tgz -C /tmp/tb $(cd /tmp/tb && ls | grep -v nodo)
