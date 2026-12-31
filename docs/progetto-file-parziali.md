@@ -228,7 +228,7 @@ quando i nodi e i file nuovi sono molti.
 È il caso peggiore: tutti i nodi con due pseudonimi. Nel primo mese ne ha uno solo chi scarica, e nessuno chi
 non scarica o non ha accettato.
 
-**Da decidere:** accettare questo costo, o ridurlo prima di pubblicare.
+**Deciso (31/12/2026):** si tengono 2 pseudonimi, accettando questo costo.
 
 ## 8. Deciso (30/12/2026)
 
