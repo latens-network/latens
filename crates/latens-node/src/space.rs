@@ -158,6 +158,23 @@ pub async fn remove_unknown(store: &Store, blobs_dir: &Path, hash: Hash) -> bool
     unknown
 }
 
+/// Lunghezza della copia nello store; `None` se lo store non la conosce. Un contenuto interrotto
+/// appena finito può risultare ancora parziale: allora vale la lunghezza del suo file.
+pub async fn stored_len(store: &Store, blobs_dir: &Path, hash: Hash) -> Option<u64> {
+    match store.blobs().status(hash).await {
+        Ok(BlobStatus::Complete { size }) => Some(size),
+        Ok(BlobStatus::Partial { .. }) => {
+            let file = blobs_dir
+                .join("data")
+                .join(format!("{}.data", hash.to_hex()));
+            Some(std::fs::metadata(file).map_or(0, |m| m.len()))
+        }
+        // Nel dubbio la lunghezza non torna, e la copia resta.
+        Err(_) => Some(u64::MAX),
+        Ok(BlobStatus::NotFound) => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,6 +252,34 @@ mod tests {
         assert_eq!(owned(&dir).len(), 2);
         assert!(remove_unknown(&fs, &dir, lost).await && !file(lost).exists());
         assert!(!remove_unknown(&fs, &dir, c).await && file(c).exists());
+    }
+
+    /// Interrotto appena finito, dopo una ripresa: lo store lo crede ancora parziale.
+    #[tokio::test]
+    async fn anche_una_copia_creduta_parziale_si_misura_e_si_cancella() {
+        use iroh_blobs::protocol::{ChunkRanges, ChunkRangesExt};
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("blobs");
+        let (fs, space) = Space::open_every(&dir, Duration::from_millis(200))
+            .await
+            .unwrap();
+        let len = 8u64 << 20;
+        let mem = iroh_blobs::store::mem::MemStore::new();
+        let h = mem.add_bytes(vec![7u8; len as usize]).await.unwrap().hash;
+        let end = ChunkRanges::bytes(len / 2..len);
+        let bao = mem.export_bao(h, end.clone()).bao_to_vec().await.unwrap();
+        fs.import_bao_bytes(h, end, bao).await.unwrap();
+        fs.sync_db().await.unwrap();
+        let status = fs.blobs().status(h).await.unwrap();
+        assert!(matches!(status, BlobStatus::Partial { .. }));
+        assert_eq!(stored_len(&fs, &dir, h).await, Some(len));
+        assert_eq!(stored_len(&fs, &dir, Hash::new(b"altro")).await, None);
+        space.free([h]);
+        tokio::time::timeout(Duration::from_secs(20), space.settled(h))
+            .await
+            .unwrap();
+        fs.sync_db().await.unwrap();
+        assert_eq!(std::fs::read_dir(dir.join("data")).unwrap().count(), 0);
     }
 
     /// Chi sta prendendo pezzi da noi non si interrompe quando il file si sposta (su Windows un file

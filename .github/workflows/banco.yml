@@ -43,7 +43,7 @@ jobs:
     env: { CARGO_INCREMENTAL: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_PROFILE_DEV_DEBUG: "0" }
     timeout-minutes: 120
     # Più giri: se resta fermo chi ha perso la fonte dipende da quali nodi reggono i percorsi.
-    strategy: { fail-fast: false, matrix: { giro: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { giro: [1, 2, 3, 4] } }
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y capnproto protobuf-compiler iproute2 iptables curl
@@ -57,15 +57,15 @@ jobs:
       - name: Scambio di pezzi tra chi scarica
         run: |
           cd sim/testbed
-          [ ${{ matrix.giro }} -gt 1 ] && export UCCIDI=1
+          export UCCIDI=1
           sudo UCCIDI=$UCCIDI BIN_OLD=/tmp/tv/debug/latens PYTHONUNBUFFERED=1 python3 parziali.py /tmp/latens-banco /tmp/parziali
       - name: Download finiti che restano disponibili
-        if: always()
+        if: always() && matrix.giro == 1
         run: |
           cd sim/testbed
           sudo PYTHONUNBUFFERED=1 python3 scaricati.py /tmp/latens-banco /tmp/scaricati
       - if: always()
-        run: sudo tar czf /tmp/log.tgz $(sudo find /tmp/parziali /tmp/scaricati -name 'nodo.log')
+        run: sudo tar czf /tmp/log.tgz $(sudo find /tmp/parziali $([ -d /tmp/scaricati ] && echo /tmp/scaricati) -name 'nodo.log')
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: "log-parziali-${{ matrix.giro }}", path: /tmp/log.tgz }

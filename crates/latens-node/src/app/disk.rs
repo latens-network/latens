@@ -135,16 +135,13 @@ impl App {
         out
     }
 
+    /// Il file dell'utente è lungo come la copia nello store. Se lo store non la conosce, quella
+    /// copia non serve comunque a nessuno.
     async fn same_size(&self, hash: Hash, path: &Path) -> bool {
-        use iroh_blobs::api::blobs::BlobStatus;
-        let Ok(meta) = std::fs::metadata(path) else {
+        let Some(meta) = std::fs::metadata(path).ok().filter(|m| m.is_file()) else {
             return false;
         };
-        match self.store.blobs().status(hash).await {
-            Ok(BlobStatus::Complete { size }) => meta.is_file() && meta.len() == size,
-            // Lo store non lo conosce: la sua copia, se c'è, non serve a nessuno.
-            Ok(BlobStatus::NotFound) => meta.is_file(),
-            _ => false,
-        }
+        let stored = space::stored_len(&self.store, &self.data_dir.join("blobs"), hash).await;
+        stored.is_none_or(|n| n == meta.len())
     }
 }
