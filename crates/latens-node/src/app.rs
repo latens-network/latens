@@ -47,6 +47,8 @@ use crate::{
 
 /// Ogni quanto si riscandiscono le cartelle condivise.
 const RESCAN_EVERY: Duration = Duration::from_secs(10 * 60);
+/// Tra una richiesta di pulizia e il controllo che sia riuscita.
+const RECLAIM_AGAIN: Duration = Duration::from_secs(90);
 /// Risultati di ricerca al massimo.
 const SEARCH_LIMIT: usize = 200;
 
@@ -1051,13 +1053,19 @@ impl App {
     // -----------------------------------------------------------------------
 
     async fn share_loop(self: Arc<Self>) {
-        let mut first = true;
+        // La pulizia dello store può saltare un contenuto usato in quel momento: ciò che l'avvio ha
+        // trovato di troppo si richiede ancora, finché non è sparito.
+        let mut extra = None;
         loop {
             self.scan_all().await;
-            if std::mem::take(&mut first) {
-                self.reclaim_space().await;
+            if extra.as_ref().is_none_or(|e: &HashSet<Hash>| !e.is_empty()) {
+                extra = Some(self.reclaim_space(extra).await);
             }
-            tokio::time::sleep(RESCAN_EVERY).await;
+            let wait = match extra.as_ref().is_some_and(|e| !e.is_empty()) {
+                true => RECLAIM_AGAIN,
+                false => RESCAN_EVERY,
+            };
+            tokio::time::sleep(wait).await;
         }
     }
 

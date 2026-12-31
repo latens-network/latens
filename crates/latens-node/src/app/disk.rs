@@ -67,10 +67,11 @@ impl App {
     /// Una volta all'avvio, dopo la prima scansione delle condivisioni: libera le copie lasciate
     /// dalle versioni precedenti. Quelle dei download completati, se il file dell'utente c'è ed è
     /// intero, e quelle dei download che non sono più in lista.
-    pub(super) async fn reclaim_space(&self) {
+    /// `only`: quelle già chieste la volta prima. Restituisce quelle chieste adesso.
+    pub(super) async fn reclaim_space(&self, only: Option<HashSet<Hash>>) -> HashSet<Hash> {
         let owned = space::owned(&self.data_dir.join("blobs"));
         if owned.is_empty() {
-            return;
+            return HashSet::new();
         }
         let mut keep = self.served().await;
         let missing = self.incomplete_exports().await;
@@ -82,7 +83,7 @@ impl App {
         );
         let free: Vec<(Hash, u64)> = owned
             .into_iter()
-            .filter(|(h, _)| !keep.contains(h))
+            .filter(|(h, _)| !keep.contains(h) && only.as_ref().is_none_or(|o| o.contains(h)))
             .collect();
         if !free.is_empty() {
             let bytes: u64 = free.iter().map(|(_, n)| n).sum();
@@ -90,8 +91,9 @@ impl App {
                 "{}",
                 crate::tr!("cli.app.space_freed", free.len(), bytes >> 20)
             );
-            self.space.free(free.into_iter().map(|(h, _)| h));
+            self.space.free(free.iter().map(|(h, _)| *h));
         }
+        free.into_iter().map(|(h, _)| h).collect()
     }
 
     /// Download completati il cui file manca o è cambiato: la copia nello store è l'unica buona.

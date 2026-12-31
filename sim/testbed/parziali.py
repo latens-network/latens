@@ -135,7 +135,11 @@ try:
         good &= wait("sparito il file, avvisa", lambda s: s[5] == (0, 1), rescan, [source], 300)
         print("    ", source.api("/depends"), flush=True)
 finally:
-    if not good: sessions(apps[3:7])
+    if not good:
+        sessions(apps[3:7])
+        print("--- nodo 9", *[l.rstrip()[:200] for l in open(os.path.join(apps[7].data, "nodo.log"), errors="replace") if " ops " not in l][-40:], sep="\n")
+        for f in ("downloads.json",): print(open(os.path.join(apps[7].data, f)).read())
+        d = os.path.join(apps[7].data, "blobs", "data"); print(*[(f, os.path.getsize(os.path.join(d, f))) for f in sorted(os.listdir(d))], sep="\n", flush=True)
     for n in nodes: n.stop()
     tb.clean()
 print("RISULTATO:", "tutto bene" if good else "qualcosa non va")
