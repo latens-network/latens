@@ -161,6 +161,14 @@ Molto oltre la soglia, ma non basta per decidere: comprende le prime copie dei r
 di pochi KB, è riempita fino a 4 MiB), e con 3 la macchina di prova era satura. Si ripete con 30 nodi e più
 ore, guardando solo l'ultima.
 
+**Seconda misura (31/12/2026)**, 30 nodi, tre ore e un quarto, MB al giorno per nodo nell'ultima ora
+(mediana): 4923-5029 senza pseudonimi in più, 16524-16957 con 1, 37332-38620 con 3. **Non valida.** Ogni
+nodo copiava anche i registri dei propri pseudonimi, e leggendo la propria casella postale chiudeva il
+record che teneva aperto: dal primo rinnovo la casella non si aggiornava più e il nodo rifaceva il percorso
+anonimo ogni minuto (circa 55 volte all'ora invece di 2). I numeri della prima misura hanno lo stesso
+difetto. Corretto alla radice in `control.rs`; il programma pubblicato non ne soffre, perché esclude sempre
+il proprio pseudonimo. La misura si ripete.
+
 ## 8. Deciso (30/12/2026)
 
 - Riquadro delle novità con *Accetta tutto* e *Vai a Impostazioni*; prima della scelta non cambia niente.
