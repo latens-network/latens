@@ -36,7 +36,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y iproute2 iptables curl
       - uses: actions/download-artifact@v4
         with: { name: latens, path: /tmp/bin }
-      - name: 30 nodi, 3 ore e mezza (meno nodi: con 50 e 3 pseudonimi la macchina era satura)
+      - name: 30 nodi, 3 ore e mezza
         run: |
           chmod +x /tmp/bin/latens; cd sim/testbed
           (while sleep 600; do uptime; free -m | sed -n 2p; done) &
