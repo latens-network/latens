@@ -49,7 +49,7 @@ async fn caso(table: bool) {
         size,
         slots: UploadSlots::new(4),
         table,
-        inbox: true,
+        inbox: Some(latens_node::control::MAIN_INBOX),
         partial: None,
     });
     let serve = tokio::spawn(p.serve());
@@ -58,7 +58,7 @@ async fn caso(table: bool) {
 
     // Casella del fornitore: percorso pubblicato nel suo record.
     let dir = tempfile::tempdir().unwrap();
-    let ib = Arc::new(Inbox::load_or_create(dir.path()).unwrap());
+    let ib = Arc::new(Inbox::load_or_create(dir.path(), latens_node::control::MAIN_INBOX).unwrap());
     let public = ib.public();
     let (visible, rx) = tokio::sync::watch::channel(false);
     let run = tokio::spawn(ib.run(control.clone(), rx));
@@ -91,6 +91,7 @@ async fn caso(table: bool) {
         wallet: None,
         min_relays_to_spend: usize::MAX,
         hide_sizes: false,
+        small_pad: false,
         ranges: None,
         direct: vec![route],
         direct_only: false,
@@ -101,10 +102,19 @@ async fn caso(table: bool) {
     let rep = fetch(&control, &mem, &book, hash, ContentKind::File, &opts, None)
         .await
         .unwrap();
-    assert!(rep.bytes >= size, "scaricati {} byte su {}", rep.bytes, size);
+    assert!(
+        rep.bytes >= size,
+        "scaricati {} byte su {}",
+        rep.bytes,
+        size
+    );
     let got = mem.blobs().get_bytes(hash).await.unwrap();
     assert_eq!(&got[..], &bytes[..]);
-    assert_eq!(mem_control.table_len(hash.as_bytes()), 0, "richiesta finita nella tabella");
+    assert_eq!(
+        mem_control.table_len(hash.as_bytes()),
+        0,
+        "richiesta finita nella tabella"
+    );
 
     // Solo fonti dirette (blocchi dei registri): se rifiutano, o non ce ne sono, si rinuncia
     // subito senza scrivere nella tabella.
@@ -120,6 +130,7 @@ async fn caso(table: bool) {
             wallet: None,
             min_relays_to_spend: usize::MAX,
             hide_sizes: false,
+            small_pad: false,
             ranges: None,
             direct,
             direct_only: true,

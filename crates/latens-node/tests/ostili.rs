@@ -59,7 +59,7 @@ async fn scene_with(slots: usize, lie: Option<u64>) -> Scene {
         size: lie.unwrap_or(bytes.len() as u64),
         slots: UploadSlots::new(slots),
         table: true,
-        inbox: false,
+        inbox: None,
         partial: None,
     });
     tokio::spawn(p.serve());
@@ -85,6 +85,7 @@ fn opts(size: u64) -> FetchOptions {
         wallet: None,
         min_relays_to_spend: usize::MAX,
         hide_sizes: false,
+        small_pad: false,
         ranges: None,
         direct: Vec::new(),
         direct_only: false,
@@ -182,7 +183,7 @@ async fn richieste_false_non_occupano_i_posti() {
 async fn offerte_finte_non_bloccano_il_download() {
     let s = scene(4).await;
     let h = *s.hash.as_bytes();
-    let mut requests = s.control.watch_requests(&h, false).await.unwrap();
+    let mut requests = s.control.watch_requests(&h, None).await.unwrap();
     let (control, urls, size) = (s.control.clone(), s.urls.clone(), s.size);
     tokio::spawn(async move {
         while let Some(sealed) = requests.recv().await {

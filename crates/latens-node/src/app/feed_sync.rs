@@ -526,7 +526,10 @@ impl App {
         // I blocchi si servono solo dalla casella postale: chi copia un registro li chiede lì
         // (vedi `get_block`), e osservare una tabella per blocco costerebbe traffico per nulla.
         let own_set: std::collections::HashSet<_> = own.iter().copied().collect();
-        for h in own.into_iter().chain(kept.into_iter().filter(|h| !own_set.contains(h))) {
+        for h in own
+            .into_iter()
+            .chain(kept.into_iter().filter(|h| !own_set.contains(h)))
+        {
             let hash = Hash::from_bytes(h);
             if let Ok(bytes) = self.store.blobs().get_bytes(hash).await {
                 self.provide_with(
@@ -628,12 +631,12 @@ impl App {
             let me = self.clone();
             tokio::spawn(async move { me.fetch_lists(pointers).await });
         }
-        *self.online_publishers.lock().unwrap() =
-            all.iter()
-                .filter(|h| h.online)
-                .map(|h| h.publisher)
-                .chain(still_online)
-                .collect();
+        *self.online_publishers.lock().unwrap() = all
+            .iter()
+            .filter(|h| h.online)
+            .map(|h| h.publisher)
+            .chain(still_online)
+            .collect();
         {
             let mut boxes = self.inboxes.lock().unwrap();
             for h in &all {
@@ -823,6 +826,7 @@ impl App {
             wallet: None,
             min_relays_to_spend: usize::MAX,
             hide_sizes: false,
+            small_pad: true,
             ranges: None,
         };
         fetch(

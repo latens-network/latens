@@ -1,11 +1,11 @@
 //! L'applicazione: un nodo sempre acceso che condivide le cartelle scelte, scarica in coda,
 //! fa da relay se può, e si comanda dall'interfaccia web su localhost.
 
+mod depends;
+mod disk;
 pub mod feed_sync;
 pub mod lists_sync;
 pub mod partials;
-mod depends;
-mod disk;
 pub mod review;
 pub mod sampling;
 pub mod updates;
@@ -502,7 +502,10 @@ impl App {
         let data_dir2 = data_dir.clone();
         let identity =
             Arc::new(tokio::task::spawn_blocking(move || Identity::load_key(&data_dir2)).await??);
-        let inbox = Arc::new(crate::inbox::Inbox::load_or_create(&data_dir)?);
+        let inbox = Arc::new(crate::inbox::Inbox::load_or_create(
+            &data_dir,
+            crate::control::MAIN_INBOX,
+        )?);
         let relays = RelayBook::open(config.relays.clone(), config_seeds(&config), &data_dir);
         let entries = crate::entry::EntryBook::load(
             &data_dir,
@@ -1698,7 +1701,7 @@ impl App {
                 size,
                 slots: me.slots.clone(),
                 table,
-                inbox: inbox || !table,
+                inbox: (inbox || !table).then_some(crate::control::MAIN_INBOX),
                 partial: None,
             });
             let serve = tokio::spawn(provider.serve());
@@ -2063,6 +2066,7 @@ impl App {
             wallet: Some(self.wallet.clone()),
             min_relays_to_spend: latens::credits::MIN_RELAYS_TO_SPEND,
             hide_sizes,
+            small_pad: false,
             ranges: None,
         };
         // Errori della ricerca o del trasferimento (fonti o relay assenti): si riprova più

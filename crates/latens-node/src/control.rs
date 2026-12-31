@@ -74,7 +74,9 @@ impl Control {
                 c.publish(file_hash, sealed);
                 Ok(None)
             }
-            Control::Veilid(c) => tagged("richieste", c.publish_request(file_hash, sealed)).await.map(Some),
+            Control::Veilid(c) => tagged("richieste", c.publish_request(file_hash, sealed))
+                .await
+                .map(Some),
         }
     }
 
@@ -90,10 +92,11 @@ impl Control {
     /// `inbox`: riceve anche le richieste dalla casella postale. Falso per ciò che il nodo
     /// non annuncia (condivisioni private, file scaricati e non condivisi): altrimenti la
     /// casella direbbe a chiunque conosca l'hash che questo pseudonimo lo serve.
+    /// Solo la casella indicata: vedi [`Scope`].
     pub async fn watch_requests(
         &self,
         file_hash: &Bytes32,
-        inbox: bool,
+        inbox: Option<Scope>,
     ) -> Result<mpsc::Receiver<Vec<u8>>> {
         match self {
             Control::Mem(c) => Ok(c.watch(file_hash)),
@@ -103,10 +106,10 @@ impl Control {
 
     /// Flusso delle sole richieste arrivate alla casella postale per un file: per i contenuti
     /// che non serve annunciare nella tabella in rete (i blocchi dei registri copiati).
-    pub fn listen_local(&self, file_hash: &Bytes32) -> mpsc::Receiver<Vec<u8>> {
+    pub fn listen_local(&self, file_hash: &Bytes32, inbox: Scope) -> mpsc::Receiver<Vec<u8>> {
         match self {
-            Control::Mem(c) => c.listen_local(file_hash),
-            Control::Veilid(c) => c.listen_local(file_hash),
+            Control::Mem(c) => c.listen_local(file_hash, inbox),
+            Control::Veilid(c) => c.listen_local(file_hash, inbox),
         }
     }
 
@@ -182,10 +185,10 @@ impl Control {
     /// Consegna una richiesta arrivata alla casella postale come se fosse stata letta dalla
     /// tabella del suo gruppo: la ricevono i fornitori di quel gruppo, che tengono solo ciò
     /// che sanno decifrare.
-    pub fn inject_request(&self, bucket: u16, sealed: Vec<u8>) -> bool {
+    pub fn inject_request(&self, inbox: Scope, bucket: u16, sealed: Vec<u8>) -> bool {
         match self {
-            Control::Mem(c) => c.inject(bucket, sealed),
-            Control::Veilid(c) => c.inject_request(bucket, sealed),
+            Control::Mem(c) => c.inject(inbox, bucket, sealed),
+            Control::Veilid(c) => c.inject_request(inbox, bucket, sealed),
         }
     }
 
@@ -243,16 +246,25 @@ struct MemState {
     /// Chiave pubblica del proprietario -> seme, per leggere un record conoscendo solo la prima.
     by_public: HashMap<Bytes32, Bytes32>,
     /// Fornitori senza tabella (solo casella postale), per gruppo.
-    local: HashMap<u16, Vec<(Bytes32, mpsc::Sender<Vec<u8>>)>>,
+    local: HashMap<u16, Vec<LocalSub>>,
 }
+
+/// Casella postale a cui appartiene un contenuto: [`MAIN_INBOX`] per lo pseudonimo principale,
+/// un numero a caso per quelli dei download. Ogni casella risponde solo per i contenuti del suo
+/// pseudonimo: se rispondesse anche per gli altri, chiunque potrebbe collegarli con una domanda.
+pub type Scope = u64;
+pub const MAIN_INBOX: Scope = 0;
+
+type LocalSub = (Scope, Bytes32, mpsc::Sender<Vec<u8>>);
 
 /// Consegna una richiesta della casella ai fornitori del gruppo che sanno decifrarla, cioè
 /// a quelli del file chiesto. Vero se almeno uno l'ha ricevuta.
-fn deliver_local(subs: &mut Vec<(Bytes32, mpsc::Sender<Vec<u8>>)>, sealed: &[u8]) -> bool {
-    subs.retain(|(_, s)| !s.is_closed());
+fn deliver_local(subs: &mut Vec<LocalSub>, inbox: Scope, sealed: &[u8]) -> bool {
+    subs.retain(|(_, _, s)| !s.is_closed());
     let mut any = false;
-    for (fh, s) in subs.iter() {
-        if latens::proto::open(&latens::proto::table_keys(fh).seal_key, sealed).is_some()
+    for (scope, fh, s) in subs.iter() {
+        if *scope == inbox
+            && latens::proto::open(&latens::proto::table_keys(fh).seal_key, sealed).is_some()
             && s.try_send(sealed.to_vec()).is_ok()
         {
             any = true;
@@ -339,7 +351,12 @@ impl MemControl {
 
     /// Richieste scritte nella tabella di un file (prove).
     pub fn table_len(&self, file_hash: &Bytes32) -> usize {
-        self.inner.lock().unwrap().tables.get(file_hash).map_or(0, |t| t.len())
+        self.inner
+            .lock()
+            .unwrap()
+            .tables
+            .get(file_hash)
+            .map_or(0, |t| t.len())
     }
 
     fn read_by_owner(&self, owner_public: &Bytes32, idx: u16) -> Option<Vec<u8>> {
@@ -348,7 +365,7 @@ impl MemControl {
         st.shared.get(seed)?.get(idx as usize)?.clone()
     }
 
-    fn inject(&self, bucket: u16, sealed: Vec<u8>) -> bool {
+    fn inject(&self, inbox: Scope, bucket: u16, sealed: Vec<u8>) -> bool {
         let mut st = self.inner.lock().unwrap();
         let mut any = false;
         for (fh, ws) in st.watchers.iter_mut() {
@@ -359,16 +376,16 @@ impl MemControl {
                 any |= !ws.is_empty();
             }
         }
-        any | deliver_local(st.local.entry(bucket).or_default(), &sealed)
+        any | deliver_local(st.local.entry(bucket).or_default(), inbox, &sealed)
     }
 
-    fn listen_local(&self, file_hash: &Bytes32) -> mpsc::Receiver<Vec<u8>> {
+    fn listen_local(&self, file_hash: &Bytes32, inbox: Scope) -> mpsc::Receiver<Vec<u8>> {
         let (tx, rx) = mpsc::channel(64);
         let mut st = self.inner.lock().unwrap();
         st.local
             .entry(latens::proto::request_bucket(file_hash))
             .or_default()
-            .push((*file_hash, tx));
+            .push((inbox, *file_hash, tx));
         rx
     }
 
@@ -486,7 +503,10 @@ mod ops {
     }
     pub fn snapshot() -> String {
         let m = OPS.lock().unwrap_or_else(|e| e.into_inner());
-        m.iter().map(|(k, (n, b))| format!("{k}={n}/{b}B")).collect::<Vec<_>>().join(" ")
+        m.iter()
+            .map(|(k, (n, b))| format!("{k}={n}/{b}B"))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 }
 
@@ -526,15 +546,31 @@ fn spawn_veilid_stats(api: VeilidAPI) {
         let started = std::time::Instant::now();
         loop {
             tokio::time::sleep(Duration::from_secs(every)).await;
-            eprintln!("latens ops t={} {}", started.elapsed().as_secs(), ops::snapshot());
-            for cmd in ["entries", "route list", "record list local", "record list remote"] {
+            eprintln!(
+                "latens ops t={} {}",
+                started.elapsed().as_secs(),
+                ops::snapshot()
+            );
+            for cmd in [
+                "entries",
+                "route list",
+                "record list local",
+                "record list remote",
+            ] {
                 match api.debug(cmd.to_string()).await {
                     Ok(out) => {
                         let t = started.elapsed().as_secs();
-                        eprintln!("veilid stats t={t} {cmd}: {} lines, {} bytes", out.lines().count(), out.len());
+                        eprintln!(
+                            "veilid stats t={t} {cmd}: {} lines, {} bytes",
+                            out.lines().count(),
+                            out.len()
+                        );
                         // I riepiloghi brevi (contatori dei record) per intero, su una riga.
                         if cmd.starts_with("record") && out.len() < 600 {
-                            eprintln!("veilid stats t={t} {cmd} | {}", out.split_whitespace().collect::<Vec<_>>().join(" "));
+                            eprintln!(
+                                "veilid stats t={t} {cmd} | {}",
+                                out.split_whitespace().collect::<Vec<_>>().join(" ")
+                            );
                         }
                     }
                     Err(e) => eprintln!("veilid stats {cmd}: {e}"),
@@ -561,8 +597,12 @@ fn apply_veilid_tune(config: &mut VeilidConfig) {
     };
     let mut internal = config.internal.clone().unwrap_or_default();
     for kv in spec.split(',').filter(|s| !s.is_empty()) {
-        let Some((k, v)) = kv.split_once('=') else { continue };
-        let Ok(v) = v.trim().parse::<u32>() else { continue };
+        let Some((k, v)) = kv.split_once('=') else {
+            continue;
+        };
+        let Ok(v) = v.trim().parse::<u32>() else {
+            continue;
+        };
         let d = &mut internal.network.dht;
         let slot = match k.trim() {
             "max_connections" => &mut config.network.max_connections,
@@ -679,7 +719,7 @@ struct VeilidState {
     /// Gruppo delle richieste -> chi serve file di quel gruppo (con l'hash del file), per le
     /// richieste arrivate alla casella postale. Ci sono anche i fornitori che non osservano la
     /// tabella in rete (i blocchi dei registri copiati).
-    local_subs: HashMap<u16, Vec<(Bytes32, mpsc::Sender<Vec<u8>>)>>,
+    local_subs: HashMap<u16, Vec<LocalSub>>,
     /// Route remote importate, per hash del blob: si riusano fra una chiamata e l'altra
     /// (importare e rilasciare a ogni chiamata fa perdere lo stato che Veilid tiene sulla
     /// route, e con chiamate concorrenti verso la stessa casella la prima che finisce
@@ -899,10 +939,16 @@ impl VeilidControl {
         // Cache dei valori della DHT in memoria: Veilid la dimensiona a 1/32 della RAM ciascuna
         // (locale e remota: ~2 GB per processo su una macchina da 32 GB) e la riempie man mano
         // che legge e ospita record. I record di Latens sono piccoli: 32 MB bastano.
-        config.network.dht.local_max_subkey_cache_memory_mb =
-            config.network.dht.local_max_subkey_cache_memory_mb.min(DHT_CACHE_MB);
-        config.network.dht.remote_max_subkey_cache_memory_mb =
-            config.network.dht.remote_max_subkey_cache_memory_mb.min(DHT_CACHE_MB);
+        config.network.dht.local_max_subkey_cache_memory_mb = config
+            .network
+            .dht
+            .local_max_subkey_cache_memory_mb
+            .min(DHT_CACHE_MB);
+        config.network.dht.remote_max_subkey_cache_memory_mb = config
+            .network
+            .dht
+            .remote_max_subkey_cache_memory_mb
+            .min(DHT_CACHE_MB);
         if !settings.bootstrap_records.is_empty() {
             config.network.routing_table.bootstrap_records = settings.bootstrap_records.clone();
             if private {
@@ -987,8 +1033,8 @@ impl VeilidControl {
 
         // Diagnostica (solo prove): LATENS_UNSAFE_ROUTING=1 manda le operazioni senza percorsi
         // di sicurezza, per misurare quanto traffico aggiungono. Mai in uso normale.
-        let unsafe_routing = !settings.bootstrap_only
-            && diag_env("LATENS_UNSAFE_ROUTING").is_ok_and(|v| v == "1");
+        let unsafe_routing =
+            !settings.bootstrap_only && diag_env("LATENS_UNSAFE_ROUTING").is_ok_and(|v| v == "1");
         let rc = api
             .routing_context()
             .and_then(|rc| {
@@ -1123,14 +1169,13 @@ impl VeilidControl {
     async fn listen(&self) -> Result<Listener> {
         ops::add("route_new", 0);
         let blob = retry(|| {
-            self.api
-                .new_custom_private_route(veilid_core::PrivateSpec {
-                    hop_count: self.hops,
-                    ..Default::default()
-                })
+            self.api.new_custom_private_route(veilid_core::PrivateSpec {
+                hop_count: self.hops,
+                ..Default::default()
+            })
         })
-            .await
-            .with_context(|| crate::tr!("cli.control.creazione_private_route"))?;
+        .await
+        .with_context(|| crate::tr!("cli.control.creazione_private_route"))?;
         let (tx, rx) = mpsc::channel(16);
         {
             let mut st = self.state.lock().unwrap();
@@ -1190,7 +1235,10 @@ impl VeilidControl {
                         }
                     }
                 }
-                if let Some((old, _)) = st.imported.insert(h, (id.clone(), std::time::Instant::now())) {
+                if let Some((old, _)) = st
+                    .imported
+                    .insert(h, (id.clone(), std::time::Instant::now()))
+                {
                     st.imported_ids.remove(&old.to_string());
                 }
                 st.imported_ids.insert(id.to_string(), h);
@@ -1334,7 +1382,14 @@ impl VeilidControl {
         let mut reads = tokio::task::JoinSet::new();
         for (subkey, refresh) in present {
             let (rc, key) = (self.rc.clone(), key.clone());
-            ops::add(if refresh { "dht_get_net" } else { "dht_get_local" }, 0);
+            ops::add(
+                if refresh {
+                    "dht_get_net"
+                } else {
+                    "dht_get_local"
+                },
+                0,
+            );
             reads.spawn(async move { (subkey, rc.get_dht_value(key, subkey, refresh).await) });
         }
         let mut out = vec![None; slots as usize];
@@ -1426,21 +1481,21 @@ impl VeilidControl {
         Ok(())
     }
 
-    fn inject_request(&self, bucket: u16, sealed: Vec<u8>) -> bool {
+    fn inject_request(&self, inbox: Scope, bucket: u16, sealed: Vec<u8>) -> bool {
         let mut st = self.state.lock().unwrap();
-        deliver_local(st.local_subs.entry(bucket).or_default(), &sealed)
+        deliver_local(st.local_subs.entry(bucket).or_default(), inbox, &sealed)
     }
 
     /// Fornitore che riceve solo le richieste dalla casella postale: niente tabella in rete.
-    fn listen_local(&self, file_hash: &Bytes32) -> mpsc::Receiver<Vec<u8>> {
+    fn listen_local(&self, file_hash: &Bytes32, inbox: Scope) -> mpsc::Receiver<Vec<u8>> {
         let (tx, rx) = mpsc::channel(64);
         let mut st = self.state.lock().unwrap();
         let subs = st
             .local_subs
             .entry(latens::proto::request_bucket(file_hash))
             .or_default();
-        subs.retain(|(_, s)| !s.is_closed());
-        subs.push((*file_hash, tx));
+        subs.retain(|(_, _, s)| !s.is_closed());
+        subs.push((inbox, *file_hash, tx));
         rx
     }
 
@@ -1478,7 +1533,11 @@ impl VeilidControl {
                 .map(|v| v.data().to_vec()));
         }
         ops::add("dht_open", 0);
-        match self.rc.open_dht_record(key.clone(), None, open_options()).await {
+        match self
+            .rc
+            .open_dht_record(key.clone(), None, open_options())
+            .await
+        {
             Ok(_) => {}
             Err(VeilidAPIError::KeyNotFound { .. }) => return Ok(None),
             Err(e) => bail!("{}", crate::tr!("cli.control.apertura_record", e)),
@@ -1496,20 +1555,20 @@ impl VeilidControl {
     async fn watch_requests(
         &self,
         file_hash: &Bytes32,
-        inbox: bool,
+        inbox: Option<Scope>,
     ) -> Result<mpsc::Receiver<Vec<u8>>> {
         let key = self.open_table(file_hash).await?;
         let id = format!("{:?}", key.opaque());
         let (out_tx, out_rx) = mpsc::channel(64);
         let first = {
             let mut st = self.state.lock().unwrap();
-            if inbox {
+            if let Some(scope) = inbox {
                 let local = st
                     .local_subs
                     .entry(latens::proto::request_bucket(file_hash))
                     .or_default();
-                local.retain(|(_, s)| !s.is_closed());
-                local.push((*file_hash, out_tx.clone()));
+                local.retain(|(_, _, s)| !s.is_closed());
+                local.push((scope, *file_hash, out_tx.clone()));
             }
             let subs = st.request_subs.entry(id.clone()).or_default();
             subs.push(out_tx);
@@ -1517,7 +1576,9 @@ impl VeilidControl {
         };
         if first {
             let me = self.clone();
-            tokio::spawn(tagged("richieste", async move { me.watch_bucket(key, id).await }));
+            tokio::spawn(tagged("richieste", async move {
+                me.watch_bucket(key, id).await
+            }));
         }
         Ok(out_rx)
     }
@@ -1726,18 +1787,28 @@ impl VeilidControl {
             return;
         };
         // Una richiesta vera in rete non viene mai toccata.
-        if report.network_seqs().iter().any(|s| s.to_option().is_some()) {
+        if report
+            .network_seqs()
+            .iter()
+            .any(|s| s.to_option().is_some())
+        {
             return;
         }
         let slot = u16::from_le_bytes(random::<2>()) % REQUEST_SLOTS;
         ops::add("dht_table_fill", 0);
-        let _ = self.set_checked(key, slot as u32, random::<16>().to_vec()).await;
+        let _ = self
+            .set_checked(key, slot as u32, random::<16>().to_vec())
+            .await;
     }
 
     /// Attiva (o rinnova) l'osservazione di una tabella; dice se è attiva.
     async fn start_watch(&self, key: &RecordKey) -> bool {
         ops::add("dht_watch", 0);
-        match self.rc.watch_dht_values(key.clone(), None, None, None).await {
+        match self
+            .rc
+            .watch_dht_values(key.clone(), None, None, None)
+            .await
+        {
             Ok(active) => active,
             Err(e) => {
                 tracing_note(&crate::tr!("cli.control.watch_non_attivo_uso_solo", e));

@@ -104,7 +104,7 @@ impl App {
                     size: 0,
                     slots: self.slots.clone(),
                     table: true,
-                    inbox: false,
+                    inbox: None,
                     partial: Some(progress.clone()),
                 });
                 Offered {

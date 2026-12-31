@@ -135,10 +135,10 @@ impl App {
         let control = self.control.get().cloned().context("rete non pronta")?;
         let h = Hash::from_bytes(p.blob);
         let opts = FetchOptions {
-                direct: Vec::new(),
-                direct_only: false,
-                partial: false,
-                layout: None,
+            direct: Vec::new(),
+            direct_only: false,
+            partial: false,
+            layout: None,
             max_sources: 1,
             max_rounds: 2,
             max_size: Some(lists::MAX_LIST_BYTES as u64),
@@ -147,6 +147,7 @@ impl App {
             wallet: None,
             min_relays_to_spend: usize::MAX,
             hide_sizes: false,
+            small_pad: false,
             ranges: None,
         };
         fetch(

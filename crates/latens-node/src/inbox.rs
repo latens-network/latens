@@ -9,7 +9,7 @@
 //! La richiesta è la stessa delle tabelle (cifrata con la chiave del file): il fornitore la
 //! riceve sullo stesso canale e la tratta allo stesso modo. Per lui non cambia nulla.
 
-use crate::control::{Control, IncomingCall, Listener};
+use crate::control::{Control, IncomingCall, Listener, Scope};
 use anyhow::{Context, Result};
 use latens::proto::{decode, encode, Bytes32};
 use serde::{Deserialize, Serialize};
@@ -58,6 +58,8 @@ pub enum InboxReply {
 }
 
 pub struct Inbox {
+    /// Quali contenuti si servono da qui.
+    scope: Scope,
     seed: Bytes32,
     public: Bytes32,
 }
@@ -71,7 +73,7 @@ fn now() -> u64 {
 
 impl Inbox {
     /// Chiave della casella: casuale, creata la prima volta e tenuta nella cartella dei dati.
-    pub fn load_or_create(data_dir: &Path) -> Result<Self> {
+    pub fn load_or_create(data_dir: &Path, scope: Scope) -> Result<Self> {
         let path = data_dir.join("casella.key");
         let seed: Bytes32 = match std::fs::read(&path) {
             Ok(b) => b.try_into().map_err(|_| {
@@ -89,7 +91,11 @@ impl Inbox {
         let public = ed25519_dalek::SigningKey::from_bytes(&seed)
             .verifying_key()
             .to_bytes();
-        Ok(Self { seed, public })
+        Ok(Self {
+            scope,
+            seed,
+            public,
+        })
     }
 
     /// Chiave pubblica del record della casella (va nella testa).
@@ -126,10 +132,19 @@ impl Inbox {
                     let refresh =
                         REFRESH * 7 / 10 + crate::presence::random_up_to(REFRESH * 6 / 10);
                     let until = Instant::now() + refresh + OVERLAP;
-                    let mut served =
-                        tokio::spawn(serve(control.clone(), listener, until, rate.clone()));
+                    let mut served = tokio::spawn(serve(
+                        control.clone(),
+                        self.scope,
+                        listener,
+                        until,
+                        rate.clone(),
+                    ));
                     // Scrittura fallita: si riprova presto, non fra mezz'ora.
-                    let wait = if written.is_ok() { refresh } else { Duration::from_secs(60) };
+                    let wait = if written.is_ok() {
+                        refresh
+                    } else {
+                        Duration::from_secs(60)
+                    };
                     // Se la route muore prima (Veilid la chiude), se ne pubblica subito un'altra.
                     tokio::select! {
                         _ = tokio::time::sleep(wait) => {}
@@ -153,6 +168,7 @@ impl Inbox {
 /// Vero se la route è morta prima della scadenza.
 async fn serve(
     control: Control,
+    scope: Scope,
     mut listener: Listener,
     until: Instant,
     rate: Arc<Mutex<(Instant, u32)>>,
@@ -162,7 +178,7 @@ async fn serve(
         tokio::select! {
             call = listener.calls.recv() => {
                 let Some(IncomingCall { msg, reply }) = call else { return true };
-                let answer = handle(&control, &msg, &rate);
+                let answer = handle(&control, scope, &msg, &rate);
                 let _ = reply.send(encode(&answer));
             }
             _ = tokio::time::sleep_until(deadline) => return false,
@@ -170,7 +186,7 @@ async fn serve(
     }
 }
 
-fn handle(control: &Control, msg: &[u8], rate: &Mutex<(Instant, u32)>) -> InboxReply {
+fn handle(control: &Control, scope: Scope, msg: &[u8], rate: &Mutex<(Instant, u32)>) -> InboxReply {
     let Some(InboxMsg::Request { bucket, sealed }) = decode::<InboxMsg>(msg) else {
         return InboxReply::Unknown;
     };
@@ -188,11 +204,18 @@ fn handle(control: &Control, msg: &[u8], rate: &Mutex<(Instant, u32)>) -> InboxR
             return InboxReply::Busy;
         }
     }
-    let delivered = control.inject_request(bucket, sealed);
+    let delivered = control.inject_request(scope, bucket, sealed);
     if delivered {
         rate.lock().unwrap().1 += 1;
     }
-    crate::control::count(if delivered { "inbox_in_ok" } else { "inbox_in_unknown" }, 0);
+    crate::control::count(
+        if delivered {
+            "inbox_in_ok"
+        } else {
+            "inbox_in_unknown"
+        },
+        0,
+    );
     if delivered {
         InboxReply::Accepted
     } else {
@@ -230,7 +253,9 @@ pub async fn lookup(control: &Control, inbox_public: &Bytes32) -> Option<Vec<u8>
 pub async fn send(control: &Control, route: &[u8], bucket: u16, sealed: Vec<u8>) -> bool {
     let msg = encode(&InboxMsg::Request { bucket, sealed });
     let (ok, name) = match control.call(route, msg).await {
-        Ok(raw) if decode::<InboxReply>(&raw) == Some(InboxReply::Accepted) => (true, "inbox_send_ok"),
+        Ok(raw) if decode::<InboxReply>(&raw) == Some(InboxReply::Accepted) => {
+            (true, "inbox_send_ok")
+        }
         Ok(_) => (false, "inbox_send_refused"),
         Err(_) => {
             mark_dead(route);

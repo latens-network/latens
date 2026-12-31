@@ -85,7 +85,7 @@ impl Net {
             size,
             slots: UploadSlots::new(8),
             table: true,
-            inbox: !table_only,
+            inbox: (!table_only).then_some(latens_node::control::MAIN_INBOX),
             partial,
         });
         tokio::spawn(async move {
@@ -110,6 +110,7 @@ impl Net {
             wallet: None,
             min_relays_to_spend: usize::MAX,
             hide_sizes: false,
+            small_pad: false,
             ranges,
             direct: Vec::new(),
             direct_only: false,
@@ -356,7 +357,7 @@ async fn misura_una_fonte_lenta() {
             size,
             slots: UploadSlots::new(1),
             table: true,
-            inbox: true,
+            inbox: Some(latens_node::control::MAIN_INBOX),
             partial: None,
         });
         let _source = tokio::spawn(p.serve());

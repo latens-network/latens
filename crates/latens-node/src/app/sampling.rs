@@ -78,10 +78,10 @@ impl App {
         let mem = MemStore::new();
         let h = Hash::from_bytes(hash);
         let opts = FetchOptions {
-                direct: Vec::new(),
-                direct_only: false,
-                partial: false,
-                layout: None,
+            direct: Vec::new(),
+            direct_only: false,
+            partial: false,
+            layout: None,
             max_sources: 1,
             max_rounds: 1,
             max_size: Some(size),
@@ -90,6 +90,7 @@ impl App {
             wallet: None,
             min_relays_to_spend: usize::MAX,
             hide_sizes: false,
+            small_pad: false,
             ranges: Some(vec![(0, n), (tail_start, size)]),
         };
         fetch(

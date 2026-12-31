@@ -39,7 +39,7 @@ use latens::{
 use tokio::task::JoinSet;
 
 use crate::{
-    control::{Control, IncomingCall},
+    control::{Control, IncomingCall, Scope},
     credits::{decode_token, encode_token, UploadSlots, Wallet},
     data::{new_secret, random32, relay_only_endpoint, GatedBlobs, ServeOutcome},
     pieces::{load_layout, PieceMap, Pieces, SharedMap},
@@ -146,7 +146,7 @@ pub struct Provider {
     pub table: bool,
     /// Vero: risponde anche alle richieste dalla casella postale. Solo per ciò che il nodo
     /// annuncia pubblicamente (registro e suoi blocchi): la casella non deve rivelare il resto.
-    pub inbox: bool,
+    pub inbox: Option<Scope>,
     /// Il download di cui si offrono i pezzi già arrivati; `None` = si ha tutto il contenuto.
     pub partial: Option<Arc<Progress>>,
 }
@@ -163,7 +163,8 @@ impl Provider {
         let mut requests = if self.table {
             self.control.watch_requests(&file_hash, self.inbox).await?
         } else {
-            self.control.listen_local(&file_hash)
+            self.control
+                .listen_local(&file_hash, self.inbox.unwrap_or(crate::control::MAIN_INBOX))
         };
         let waiting = Arc::new(tokio::sync::Semaphore::new(MAX_WAITING));
         // Chi smette di offrire dimentica anche le richieste in attesa.
@@ -644,6 +645,8 @@ pub fn is_error<T: std::fmt::Display + std::fmt::Debug + Send + Sync + 'static>(
 
 /// Byte di un blocco di trasferimento (uguale ai pezzi e al riempimento).
 const BLOCK: usize = crate::data::BLOCK_LEN;
+/// Passo del riempimento per i registri del catalogo.
+const SMALL_PAD: u64 = 64 << 10;
 
 /// Gradino della scala: fino a 16 blocchi esatti, poi si tengono i 4 bit più significativi
 /// (17→18, 33→36, 65→72 blocchi…). Il costo resta entro il 12,5%.
@@ -657,13 +660,13 @@ pub fn scale_blocks(n: u64) -> u64 {
 }
 
 /// Volume finale di una connessione che ha trasferito `bytes` byte veri.
-pub fn padded_total(bytes: u64, scale: bool) -> u64 {
+pub fn padded_total(bytes: u64, unit: u64, scale: bool) -> u64 {
     if bytes == 0 {
         return 0;
     }
-    let blocks = bytes.div_ceil(BLOCK as u64);
+    let blocks = bytes.div_ceil(unit);
     let blocks = if scale { scale_blocks(blocks) } else { blocks };
-    blocks * BLOCK as u64
+    blocks * unit
 }
 
 /// Coda per un file: solo i pezzi che lo store locale non ha già completi (o solo gli
@@ -838,6 +841,10 @@ pub struct FetchOptions {
     /// Nasconde anche il numero di blocchi: volume per connessione arrotondato a una scala
     /// a gradini (fino a +12,5% di traffico). I blocchi interi ci sono sempre.
     pub hide_sizes: bool,
+    /// Riempie a passi di 64 KiB invece che di 4 MiB: per i registri del catalogo, che sono di
+    /// pochi KB e che ogni nodo copia di continuo da tutti gli altri. Il relay capisce che è un
+    /// registro e non un file, non quale.
+    pub small_pad: bool,
     /// Quante volte ripubblicare la richiesta se restano pezzi e nessun fornitore attivo.
     pub max_rounds: usize,
     /// Dimensione massima accettata da un fornitore (`None`: [`MAX_OFFER_SIZE`]). La dimensione
@@ -1198,7 +1205,7 @@ pub async fn fetch(
                                         transfer_start.get_or_insert_with(Instant::now);
                                         println!("{}", crate::tr!("cli.session.fornitore_su_s", hex(&offer[..3]), order[0], format!("{:.1}", t0.elapsed().as_secs_f64())));
                                         let nodes = order.iter().map(|r| (r.clone(), relays.node_of(r.as_str()))).collect();
-                                        let pieces = Source { nodes, queue: queue.clone(), root: hash, kind, pad_scale: opts.hide_sizes, max_size: opts.max_size.unwrap_or(MAX_OFFER_SIZE), expected_size: opts.expected_size, ranges: opts.ranges.clone(), admit: opts.admit.clone(), refused: refused.clone(), have: p.have.clone(), layout: opts.layout.clone() };
+                                        let pieces = Source { nodes, queue: queue.clone(), root: hash, kind, pad_scale: opts.hide_sizes, pad_unit: if opts.small_pad { SMALL_PAD } else { BLOCK as u64 }, max_size: opts.max_size.unwrap_or(MAX_OFFER_SIZE), expected_size: opts.expected_size, ranges: opts.ranges.clone(), admit: opts.admit.clone(), refused: refused.clone(), have: p.have.clone(), layout: opts.layout.clone() };
                                         progress.active_sources.fetch_add(1, Ordering::Relaxed);
                                         if let Some(m) = p.have {
                                             progress.partial_sources.fetch_add(1, Ordering::Relaxed);
@@ -1352,6 +1359,7 @@ struct Source {
     kind: ContentKind,
     /// Arrotonda il volume della connessione al gradino successivo (non solo al blocco).
     pad_scale: bool,
+    pad_unit: u64,
     max_size: u64,
     expected_size: Option<u64>,
     ranges: Option<Vec<(u64, u64)>>,
@@ -1698,7 +1706,7 @@ async fn attempt_source(
     }
     // Riempimento: il volume di questa connessione diventa un multiplo esatto del blocco
     // (o il gradino successivo della scala), così il relay non ne ricava la dimensione.
-    let target = padded_total(conn_bytes, source.pad_scale);
+    let target = padded_total(conn_bytes, source.pad_unit, source.pad_scale);
     let mut missing = target - conn_bytes;
     let padding = crate::data::padding_hash();
     while missing > 0 {
@@ -1760,9 +1768,11 @@ mod padding_tests {
     #[test]
     fn volume_a_blocchi_interi() {
         let b = BLOCK as u64;
-        assert_eq!(padded_total(0, false), 0);
-        assert_eq!(padded_total(1, false), b);
-        assert_eq!(padded_total(b, false), b);
-        assert_eq!(padded_total(17 * b - 5, true), 18 * b);
+        assert_eq!(padded_total(0, b, false), 0);
+        assert_eq!(padded_total(1, b, false), b);
+        assert_eq!(padded_total(b, b, false), b);
+        assert_eq!(padded_total(17 * b - 5, b, true), 18 * b);
+        assert_eq!(padded_total(300, SMALL_PAD, false), 64 << 10);
+        assert_eq!(padded_total(70_000, SMALL_PAD, false), 128 << 10);
     }
 }

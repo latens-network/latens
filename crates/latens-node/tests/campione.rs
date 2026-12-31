@@ -55,7 +55,7 @@ async fn campione_di_un_zip_cifrato_via_relay() {
         size,
         slots: UploadSlots::new(4),
         table: true,
-        inbox: true,
+        inbox: Some(latens_node::control::MAIN_INBOX),
         partial: None,
     });
     let serve = tokio::spawn(p.serve());
@@ -71,6 +71,7 @@ async fn campione_di_un_zip_cifrato_via_relay() {
         wallet: None,
         min_relays_to_spend: usize::MAX,
         hide_sizes: false,
+        small_pad: false,
         ranges: Some(vec![(0, n), (size - n, size)]),
         direct: Vec::new(),
         direct_only: false,

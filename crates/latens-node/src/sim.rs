@@ -178,7 +178,7 @@ pub async fn simulate(cfg: SimConfig) -> Result<()> {
                 size,
                 slots: UploadSlots::new(4),
                 table: true,
-                inbox: true,
+                inbox: Some(crate::control::MAIN_INBOX),
                 partial: None,
             });
             provider_tasks.push((f, tokio::spawn(p.serve()).abort_handle()));
@@ -278,6 +278,7 @@ pub async fn simulate(cfg: SimConfig) -> Result<()> {
                 wallet: None,
                 min_relays_to_spend: usize::MAX,
                 hide_sizes: d % 2 == 0,
+                small_pad: false,
                 ranges: None,
             };
             let r = fetch(
@@ -341,6 +342,7 @@ pub async fn simulate(cfg: SimConfig) -> Result<()> {
                         wallet: None,
                         min_relays_to_spend: usize::MAX,
                         hide_sizes: false,
+                        small_pad: false,
                         ranges: None,
                     };
                     let store = MemStore::new();

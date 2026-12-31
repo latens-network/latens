@@ -78,7 +78,10 @@ async fn update(
         Ok(page) => {
             for (channel, e) in updates.absorb(page).await {
                 if beta || channel == Channel::Stable {
-                    bail!(latens_node::tr!("cli.update.not_verified", format!("{e:#}")));
+                    bail!(latens_node::tr!(
+                        "cli.update.not_verified",
+                        format!("{e:#}")
+                    ));
                 }
             }
         }
@@ -96,7 +99,10 @@ async fn update(
         return Ok(());
     };
     if latest.version <= mine {
-        println!("{}", latens_node::tr!("cli.update.current", update::name(mine)));
+        println!(
+            "{}",
+            latens_node::tr!("cli.update.current", update::name(mine))
+        );
         return Ok(());
     }
     if updates.is_blocked(latest.version) {
@@ -113,8 +119,14 @@ async fn update(
     let found = latest;
     let new = found.name();
     let repo = updates.trust().repo;
-    println!("{}", latens_node::tr!("cli.update.available", new, update::name(mine)));
-    println!("{}", latens_node::tr!("cli.update.verified", repo, found.commit));
+    println!(
+        "{}",
+        latens_node::tr!("cli.update.available", new, update::name(mine))
+    );
+    println!(
+        "{}",
+        latens_node::tr!("cli.update.verified", repo, found.commit)
+    );
     if check {
         return Ok(());
     }
@@ -134,7 +146,14 @@ async fn update(
             return Ok(());
         }
     }
-    println!("{}", latens_node::tr!("cli.update.downloading", package.name, package.size.div_ceil(1_000_000)));
+    println!(
+        "{}",
+        latens_node::tr!(
+            "cli.update.downloading",
+            package.name,
+            package.size.div_ceil(1_000_000)
+        )
+    );
     let tmp = tempfile::tempdir()?;
     let file = web.package(&repo, &new, package, tmp.path()).await?;
     install::install(&kind, &file, &new).with_context(|| latens_node::tr!("cli.update.failed"))?;
@@ -168,7 +187,10 @@ fn emergency(what: Emergency) -> Result<()> {
             }
             println!(
                 "\n{}",
-                latens_node::tr!("cli.update.public_key", hex(&key.verifying_key().to_bytes()))
+                latens_node::tr!(
+                    "cli.update.public_key",
+                    hex(&key.verifying_key().to_bytes())
+                )
             );
             return Ok(());
         }
@@ -237,7 +259,7 @@ async fn announce_in_feed(
         size: bytes.len() as u64,
         slots: UploadSlots::new(4),
         table: true,
-        inbox: true,
+        inbox: Some(latens_node::control::MAIN_INBOX),
         partial: None,
     });
     tokio::spawn(provider.serve());
@@ -927,7 +949,7 @@ async fn main() -> Result<()> {
                 size,
                 slots: UploadSlots::new(8),
                 table: true,
-                inbox: true,
+                inbox: Some(latens_node::control::MAIN_INBOX),
                 partial: None,
             });
             tokio::select! {
@@ -985,7 +1007,7 @@ async fn main() -> Result<()> {
                 size: built.size,
                 slots: UploadSlots::new(8),
                 table: true,
-                inbox: true,
+                inbox: Some(latens_node::control::MAIN_INBOX),
                 partial: None,
             });
             tokio::select! {
@@ -1027,7 +1049,7 @@ async fn main() -> Result<()> {
                 size: share.size,
                 slots: UploadSlots::new(8),
                 table: true,
-                inbox: true,
+                inbox: Some(latens_node::control::MAIN_INBOX),
                 partial: None,
             });
             tokio::select! {
@@ -1056,6 +1078,7 @@ async fn main() -> Result<()> {
                 wallet: Some(Wallet::load(&net.data)),
                 min_relays_to_spend: latens::credits::MIN_RELAYS_TO_SPEND,
                 hide_sizes: false,
+                small_pad: false,
                 ranges: None,
             };
             let res = fetch(
@@ -1321,6 +1344,7 @@ async fn main() -> Result<()> {
                 wallet: Some(Wallet::load(&net.data)),
                 min_relays_to_spend: latens::credits::MIN_RELAYS_TO_SPEND,
                 hide_sizes,
+                small_pad: false,
                 ranges: None,
             };
             let kind = if folder {
@@ -1630,7 +1654,7 @@ async fn demo(
             size: size_mb << 20,
             slots: UploadSlots::new(8),
             table: true,
-            inbox: true,
+            inbox: Some(latens_node::control::MAIN_INBOX),
             partial: None,
         });
         tokio::spawn(provider.serve());
@@ -1671,6 +1695,7 @@ async fn demo(
         wallet: None,
         min_relays_to_spend: latens::credits::MIN_RELAYS_TO_SPEND,
         hide_sizes,
+        small_pad: false,
         ranges: None,
     };
     if let (Some(ms), Some(victim)) = (kill_provider_ms, first_store) {
@@ -1802,7 +1827,7 @@ async fn demo_content(
             size: built.size,
             slots: UploadSlots::new(8),
             table: true,
-            inbox: true,
+            inbox: Some(latens_node::control::MAIN_INBOX),
             partial: None,
         });
         tokio::spawn(provider.serve());
@@ -1840,6 +1865,7 @@ async fn demo_content(
         wallet: None,
         min_relays_to_spend: latens::credits::MIN_RELAYS_TO_SPEND,
         hide_sizes: false,
+        small_pad: false,
         ranges: None,
     };
     if let Some(ms) = interrupt_ms {
@@ -1876,7 +1902,8 @@ async fn demo_content(
     )
     .await?;
     print_report(&report);
-    let out = content::export_folder(&store_a, root, &tmp.join("scaricati"), &hit.name, |_| true).await?;
+    let out =
+        content::export_folder(&store_a, root, &tmp.join("scaricati"), &hit.name, |_| true).await?;
     let mut same = true;
     for rel in ["video.bin", "foto/mare/spiaggia.jpg", "foto/note.txt"] {
         let a = std::fs::read(src.join(rel))?;
@@ -1908,7 +1935,7 @@ async fn demo_content(
         size: share.size,
         slots: UploadSlots::new(8),
         table: true,
-        inbox: true,
+        inbox: Some(latens_node::control::MAIN_INBOX),
         partial: None,
     });
     tokio::spawn(provider.serve());
@@ -2002,7 +2029,7 @@ async fn demo_credits() -> Result<()> {
         size: buf.len() as u64,
         slots: slots.clone(),
         table: true,
-        inbox: true,
+        inbox: Some(latens_node::control::MAIN_INBOX),
         partial: None,
     });
     tokio::spawn(provider.serve());
@@ -2040,6 +2067,7 @@ async fn demo_credits() -> Result<()> {
                 wallet: w,
                 min_relays_to_spend: 0,
                 hide_sizes: false,
+                small_pad: false,
                 ranges: None,
             };
             fetch(
