@@ -587,5 +587,14 @@
  "gui.news.0.5.0.2": "Le fichier n'entre pas dans le catalogue et les fichiers privés sont exclus. Une fois le téléchargement terminé, vous cessez de le proposer.",
  "gui.news.0.5.0.3": "Quelqu'un qui n'a qu'une partie du fichier peut désormais vous le proposer : il devient plus facile, pour qui gère un relais, de découvrir qui le télécharge.",
  "gui.news.0.5.0.4": "Cela vaut pour les téléchargements commencés après votre accord. Vous pouvez le désactiver à tout moment dans les Paramètres.",
- "cli.app.space_freed": "espace : libération de {0} copies internes de fichiers déjà téléchargés ({1} Mo)"
+ "cli.app.space_freed": "espace : libération de {0} copies internes de fichiers déjà téléchargés ({1} Mo)",
+ "gui.dep.title": "Ils dépendent de vous ({0})",
+ "gui.dep.hint": "Vous êtes la seule source complète connue de ces contenus : si vous les retirez ou éteignez Latens longtemps, personne d'autre ne pourra les télécharger.",
+ "gui.dep.since": "Seule source depuis le",
+ "gui.dep.lost": "Vous étiez la seule source complète de {0}. Pouvez-vous le partager à nouveau ?",
+ "gui.dep.lost_one": "Vous étiez la seule source complète de {0} et environ un téléchargement est resté inachevé. Pouvez-vous le partager à nouveau ?",
+ "gui.dep.lost_many": "Vous étiez la seule source complète de {0} et environ {1} téléchargements sont restés inachevés. Pouvez-vous le partager à nouveau ?",
+ "gui.dep.was_in": "Il était dans {0}",
+ "gui.dep.dismiss": "Compris",
+ "gui.dep.confirm": "Contenus dont vous êtes la seule source complète : {0}. Sans vous, personne d'autre ne pourra les télécharger."
 }

@@ -76,6 +76,7 @@ label.check { display: flex; gap: .5em; align-items: baseline; } label.check inp
 </header>
 <main>
   <div id="news" class="panel" hidden></div>
+  <div id="lost"></div>
   <div id="warnings"></div>
 
   <section id="cerca" class="on">
@@ -105,6 +106,11 @@ label.check { display: flex; gap: .5em; align-items: baseline; } label.check inp
   </section>
 
   <section id="condivisi">
+    <div class="panel" id="depends" hidden>
+      <h2 id="dep-title"></h2>
+      <p class="hint" style="margin:0 0 8px" data-i18n="gui.dep.hint"></p>
+      <div class="scroll"><table><thead><tr><th data-i18n="gui.col.name"></th><th class="num" data-i18n="gui.col.size"></th><th data-i18n="gui.dep.since"></th></tr></thead><tbody></tbody></table></div>
+    </div>
     <div class="panel" id="review" hidden>
       <h2 data-i18n="gui.review.title"></h2>
       <div id="review-names"></div>
@@ -551,16 +557,33 @@ function renderUpdate(st) {
   if ($("#upd-later")) $("#upd-later").onclick = async () => { await post("/update/postpone", {}); refresh(); };
 }
 
+// Contenuti di cui siamo l'unica fonte conosciuta, e quelli spariti dal disco mentre lo eravamo.
+let DEP = { sole: [], lost: [] };
+function renderDepends(d) {
+  DEP = d;
+  $("#depends").hidden = !d.sole.length;
+  $("#dep-title").textContent = T("gui.dep.title", d.sole.length);
+  $("#depends tbody").innerHTML = d.sole.map((s) => `<tr><td>${esc(s.name)}<div class="hash">${esc(s.path)}</div></td><td class="num">${mib(s.size)}</td><td>${esc(new Date(s.since * 1000).toLocaleDateString(LANG))}</td></tr>`).join("");
+  $("#lost").innerHTML = d.lost.map((s) => `<div class="warn">${esc(s.waiting > 1 ? T("gui.dep.lost_many", s.name, s.waiting) : T(s.waiting ? "gui.dep.lost_one" : "gui.dep.lost", s.name))}<div class="hash">${esc(T("gui.dep.was_in", s.path))}</div><button class="small" data-lost="${esc(s.hash)}" style="margin-top:6px">${esc(T("gui.dep.dismiss"))}</button></div>`).join("");
+  document.querySelectorAll("[data-lost]").forEach((b) => b.onclick = async () => { await post("/depends/forget", { hash: b.dataset.lost }); refresh(); });
+}
+// Prima di togliere una cartella: quanti file resterebbero senza fonti.
+function soleIn(path) {
+  const n = DEP.sole.filter((s) => s.path === path || s.path.startsWith(path.replace(/[\\/]+$/, "") + "/") || s.path.startsWith(path.replace(/[\\/]+$/, "") + "\\")).length;
+  return n ? T("gui.dep.confirm", n) + "\n\n" : "";
+}
+
 async function refresh() {
   try {
-    const [st, dls, shares, folders, privates, sfolders] = await Promise.all([api("/status"), api("/downloads"), api("/shares"), api("/folders"), api("/private"), api("/shared-folders")]);
+    const [st, dls, shares, folders, privates, sfolders, dep] = await Promise.all([api("/status"), api("/downloads"), api("/shares"), api("/folders"), api("/private"), api("/shared-folders"), api("/depends")]);
+    renderDepends(dep);
 
     renderReview(await api("/review"));
     const sfb = $("#sfolders tbody");
     sfb.innerHTML = sfolders.length ? "" : `<tr><td colspan="4" class="empty">${esc(T("gui.sf.none"))}</td></tr>`;
     for (const f of sfolders) sfb.insertAdjacentHTML("beforeend", `<tr${f.exists ? "" : ' class="bad"'}><td>${esc(f.path)}${f.exists ? "" : ` <span class="tag sospetto">${esc(T("gui.sf.missing"))}</span>`}</td><td class="num">${f.files}</td><td class="num">${mib(f.size)}</td><td class="num"><button class="small" title="${esc(T("gui.sf.remove_title"))}" aria-label="${esc(T("gui.sf.remove_title"))}" data-unshare="${esc(f.path)}">✕</button></td></tr>`);
     sfb.querySelectorAll("[data-unshare]").forEach((b) => b.onclick = async () => {
-      if (!confirm(T("gui.sf.remove_confirm"))) return;
+      if (!confirm(soleIn(b.dataset.unshare) + T("gui.sf.remove_confirm"))) return;
       await post("/shared-folders/remove", { path: b.dataset.unshare }); refresh();
     });
     DLS = dls;
@@ -640,7 +663,7 @@ async function refresh() {
     fb.innerHTML = folders.length ? "" : `<tr><td colspan="5" class="empty">${esc(T("gui.folder.none"))}</td></tr>`;
     for (const f of folders) fb.insertAdjacentHTML("beforeend", `<tr><td>${esc(f.name)}<div class="hash">${esc(f.path)}</div></td><td class="num">${f.files}</td><td class="num">${mib(f.size)}</td><td>${esc(f.state)}${f.protected ? ` <span class="tag mark" title="${esc(T("gui.mark.own_protected_title", f.protected))}">${ICON_LOCK}${esc(T("gui.mark.protected"))}</span>` : ""}</td><td><div class="actions"><button class="small" data-unpub="${esc(f.path)}">${esc(T("gui.folder.stop"))}</button></div></td></tr>`);
     fb.querySelectorAll("[data-unpub]").forEach((b) => b.onclick = async () => {
-      if (!confirm(T("gui.folder.stop_confirm"))) return;
+      if (!confirm(soleIn(b.dataset.unpub) + T("gui.folder.stop_confirm"))) return;
       await post("/folders/remove", { path: b.dataset.unpub }); refresh();
     });
 

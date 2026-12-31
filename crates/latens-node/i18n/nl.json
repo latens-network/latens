@@ -587,5 +587,14 @@
  "gui.news.0.5.0.2": "Het bestand komt niet in de catalogus en privébestanden doen niet mee. Als de download klaar is, bied je het niet meer aan.",
  "gui.news.0.5.0.3": "Ook wie maar een deel van het bestand heeft, kan het je nu aanbieden: wie een relay beheert, kan makkelijker achterhalen wie het downloadt.",
  "gui.news.0.5.0.4": "Het geldt voor downloads die je na het accepteren start. Je kunt het altijd uitzetten in Instellingen.",
- "cli.app.space_freed": "ruimte: {0} interne kopieën van al gedownloade bestanden worden vrijgemaakt ({1} MB)"
+ "cli.app.space_freed": "ruimte: {0} interne kopieën van al gedownloade bestanden worden vrijgemaakt ({1} MB)",
+ "gui.dep.title": "Afhankelijk van jou ({0})",
+ "gui.dep.hint": "Je bent de enige bekende volledige bron van deze inhoud: als je die verwijdert of Latens lang uitzet, kan niemand anders ze downloaden.",
+ "gui.dep.since": "Enige bron sinds",
+ "gui.dep.lost": "Je was de enige volledige bron van {0}. Kun je het weer delen?",
+ "gui.dep.lost_one": "Je was de enige volledige bron van {0} en ongeveer één download is onvoltooid gebleven. Kun je het weer delen?",
+ "gui.dep.lost_many": "Je was de enige volledige bron van {0} en ongeveer {1} downloads zijn onvoltooid gebleven. Kun je het weer delen?",
+ "gui.dep.was_in": "Het stond in {0}",
+ "gui.dep.dismiss": "Begrepen",
+ "gui.dep.confirm": "Inhoud waarvan jij de enige volledige bron bent: {0}. Zonder jou kan niemand anders die downloaden."
 }

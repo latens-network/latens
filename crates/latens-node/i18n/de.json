@@ -587,5 +587,14 @@
  "gui.news.0.5.0.2": "Die Datei kommt nicht in den Katalog, und private Dateien bleiben ausgenommen. Ist der Download fertig, bieten Sie sie nicht mehr an.",
  "gui.news.0.5.0.3": "Auch wer nur einen Teil der Datei hat, kann sie Ihnen nun anbieten: Für Betreiber eines Relays wird es leichter, herauszufinden, wer sie herunterlädt.",
  "gui.news.0.5.0.4": "Es gilt für Downloads, die Sie nach dem Akzeptieren beginnen. In den Einstellungen können Sie es jederzeit ausschalten.",
- "cli.app.space_freed": "Speicherplatz: {0} interne Kopien bereits heruntergeladener Dateien werden freigegeben ({1} MB)"
+ "cli.app.space_freed": "Speicherplatz: {0} interne Kopien bereits heruntergeladener Dateien werden freigegeben ({1} MB)",
+ "gui.dep.title": "Hängen von Ihnen ab ({0})",
+ "gui.dep.hint": "Sie sind die einzige bekannte vollständige Quelle dieser Inhalte: Wenn Sie sie entfernen oder Latens lange ausschalten, kann niemand sonst sie herunterladen.",
+ "gui.dep.since": "Einzige Quelle seit",
+ "gui.dep.lost": "Sie waren die einzige vollständige Quelle von {0}. Können Sie es wieder teilen?",
+ "gui.dep.lost_one": "Sie waren die einzige vollständige Quelle von {0}, und etwa ein Download blieb unvollendet. Können Sie es wieder teilen?",
+ "gui.dep.lost_many": "Sie waren die einzige vollständige Quelle von {0}, und etwa {1} Downloads blieben unvollendet. Können Sie es wieder teilen?",
+ "gui.dep.was_in": "Es war in {0}",
+ "gui.dep.dismiss": "Verstanden",
+ "gui.dep.confirm": "Inhalte, deren einzige vollständige Quelle Sie sind: {0}. Ohne Sie kann niemand sonst sie herunterladen."
 }

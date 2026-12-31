@@ -587,5 +587,14 @@
  "gui.news.0.5.0.2": "O ficheiro não entra no catálogo e os ficheiros privados ficam de fora. Quando a transferência termina, deixa de o oferecer.",
  "gui.news.0.5.0.3": "Agora também lho pode oferecer quem só tem uma parte do ficheiro: torna-se mais fácil, para quem gere um relay, descobrir quem o descarrega.",
  "gui.news.0.5.0.4": "Aplica-se às transferências que iniciar depois de aceitar. Pode desativar quando quiser nas Definições.",
- "cli.app.space_freed": "espaço: a libertar {0} cópias internas de ficheiros já descarregados ({1} MB)"
+ "cli.app.space_freed": "espaço: a libertar {0} cópias internas de ficheiros já descarregados ({1} MB)",
+ "gui.dep.title": "Dependem de si ({0})",
+ "gui.dep.hint": "É a única fonte completa conhecida destes conteúdos: se os remover ou desligar o Latens durante muito tempo, mais ninguém os pode descarregar.",
+ "gui.dep.since": "Única fonte desde",
+ "gui.dep.lost": "Era a única fonte completa de {0}. Pode voltar a partilhá-lo?",
+ "gui.dep.lost_one": "Era a única fonte completa de {0} e cerca de uma transferência ficou a meio. Pode voltar a partilhá-lo?",
+ "gui.dep.lost_many": "Era a única fonte completa de {0} e cerca de {1} transferências ficaram a meio. Pode voltar a partilhá-lo?",
+ "gui.dep.was_in": "Estava em {0}",
+ "gui.dep.dismiss": "Compreendi",
+ "gui.dep.confirm": "Conteúdos de que é a única fonte completa: {0}. Sem si, mais ninguém os poderá descarregar."
 }

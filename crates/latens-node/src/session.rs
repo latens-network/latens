@@ -186,6 +186,10 @@ impl Provider {
             {
                 continue;
             }
+            let session = req.session;
+            if self.partial.is_none() {
+                self.slots.demand.asked(self.hash, session, now());
+            }
             let me = self.clone();
             let allowed = allowed.clone();
             let waiting = waiting.clone();
@@ -196,6 +200,7 @@ impl Provider {
                 let tag = hex(&req.session[..4]);
                 match me.handle(req, allowed).await {
                     Ok(Some(t)) => {
+                        me.slots.demand.served(me.hash, session);
                         println!("{}", crate::tr!("cli.session.fornitura_conclusa", tag, t))
                     }
                     Ok(None) => println!(

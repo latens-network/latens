@@ -476,6 +476,56 @@ pub struct UploadSlots {
     /// Trattative aperte senza ancora una connessione: contate a parte, perché una richiesta
     /// non costa nulla e chi non si presenta non deve occupare i posti in upload.
     talks: Arc<tokio::sync::Semaphore>,
+    pub demand: Demand,
+}
+
+/// Richieste viste nelle ultime 24 ore per ogni contenuto servito, e se le abbiamo finite noi. Solo
+/// in memoria: nessuno sa chi ha chiesto, sono sessioni usa e getta.
+#[derive(Default)]
+pub struct Demand(Mutex<std::collections::HashMap<iroh_blobs::Hash, VecDeque<Asked>>>);
+
+struct Asked {
+    at: u64,
+    session: latens::proto::SessionId,
+    served: bool,
+}
+
+const DEMAND_WINDOW_SECS: u64 = 24 * 3600;
+/// Richieste ricordate per contenuto.
+const MAX_ASKED: usize = 1000;
+
+impl Demand {
+    pub fn asked(&self, hash: iroh_blobs::Hash, session: latens::proto::SessionId, now: u64) {
+        let mut m = self.0.lock().unwrap();
+        let q = m.entry(hash).or_default();
+        while q.len() >= MAX_ASKED || q.front().is_some_and(|a| a.at + DEMAND_WINDOW_SECS < now) {
+            q.pop_front();
+        }
+        if !q.iter().any(|a| a.session == session) {
+            q.push_back(Asked {
+                at: now,
+                session,
+                served: false,
+            });
+        }
+    }
+
+    pub fn served(&self, hash: iroh_blobs::Hash, session: latens::proto::SessionId) {
+        if let Some(q) = self.0.lock().unwrap().get_mut(&hash) {
+            q.iter_mut()
+                .filter(|a| a.session == session)
+                .for_each(|a| a.served = true);
+        }
+    }
+
+    /// Richieste non finite da noi. Chi ha riprovato può contare più volte.
+    pub fn unserved(&self, hash: iroh_blobs::Hash, now: u64) -> usize {
+        self.0.lock().unwrap().get(&hash).map_or(0, |q| {
+            q.iter()
+                .filter(|a| !a.served && a.at + DEMAND_WINDOW_SECS >= now)
+                .count()
+        })
+    }
 }
 
 /// Trattative contemporanee senza connessione al massimo.
@@ -514,6 +564,7 @@ impl UploadSlots {
                 priority: VecDeque::new(),
                 normal: VecDeque::new(),
             }),
+            demand: Demand::default(),
             talks: Arc::new(tokio::sync::Semaphore::new(MAX_TALKS)),
         })
     }
@@ -795,10 +846,7 @@ mod tests {
 
     #[test]
     fn prefissi_di_rete() {
-        assert_eq!(
-            network_prefix("1.2.3.39".parse().unwrap()),
-            "1.2.3.0/24"
-        );
+        assert_eq!(network_prefix("1.2.3.39".parse().unwrap()), "1.2.3.0/24");
         assert_eq!(
             network_prefix("2a01:4f8:1:2::5".parse().unwrap()),
             "2a01:4f8:1::/48"

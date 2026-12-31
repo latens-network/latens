@@ -587,5 +587,14 @@
  "gui.news.0.5.0.2": "The file does not enter the catalogue, and private files are left out. When the download is finished, you stop offering it.",
  "gui.news.0.5.0.3": "Someone who has only part of the file can now offer it to you: it becomes easier for whoever runs a relay to find out who is downloading it.",
  "gui.news.0.5.0.4": "It applies to downloads you start after accepting. You can turn it off at any time in Settings.",
- "cli.app.space_freed": "space: freeing {0} internal copies of files already downloaded ({1} MB)"
+ "cli.app.space_freed": "space: freeing {0} internal copies of files already downloaded ({1} MB)",
+ "gui.dep.title": "They depend on you ({0})",
+ "gui.dep.hint": "You are the only known complete source of these items: if you remove them or keep Latens off for long, nobody else can download them.",
+ "gui.dep.since": "Only source since",
+ "gui.dep.lost": "You were the only complete source of {0}. Can you share it again?",
+ "gui.dep.lost_one": "You were the only complete source of {0}, and about one download was left unfinished. Can you share it again?",
+ "gui.dep.lost_many": "You were the only complete source of {0}, and about {1} downloads were left unfinished. Can you share it again?",
+ "gui.dep.was_in": "It was in {0}",
+ "gui.dep.dismiss": "Got it",
+ "gui.dep.confirm": "Items of which you are the only complete source: {0}. Without you, nobody else will be able to download them."
 }

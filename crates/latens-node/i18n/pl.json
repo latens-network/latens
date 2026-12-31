@@ -587,5 +587,14 @@
  "gui.news.0.5.0.2": "Plik nie trafia do katalogu, a pliki prywatne są wyłączone. Po zakończeniu pobierania przestajesz go oferować.",
  "gui.news.0.5.0.3": "Teraz plik może ci zaoferować także ktoś, kto ma tylko jego część: osobie prowadzącej relay łatwiej jest odkryć, kto go pobiera.",
  "gui.news.0.5.0.4": "Dotyczy pobrań rozpoczętych po zaakceptowaniu. Możesz to wyłączyć w każdej chwili w Ustawieniach.",
- "cli.app.space_freed": "miejsce: zwalniam {0} wewnętrznych kopii już pobranych plików ({1} MB)"
+ "cli.app.space_freed": "miejsce: zwalniam {0} wewnętrznych kopii już pobranych plików ({1} MB)",
+ "gui.dep.title": "Zależą od ciebie ({0})",
+ "gui.dep.hint": "Jesteś jedynym znanym pełnym źródłem tych treści: jeśli je usuniesz albo na długo wyłączysz Latens, nikt inny ich nie pobierze.",
+ "gui.dep.since": "Jedyne źródło od",
+ "gui.dep.lost": "Byłeś jedynym pełnym źródłem: {0}. Czy możesz znów to udostępnić?",
+ "gui.dep.lost_one": "Byłeś jedynym pełnym źródłem: {0}. Nieukończone pobrania: około 1. Czy możesz znów to udostępnić?",
+ "gui.dep.lost_many": "Byłeś jedynym pełnym źródłem: {0}. Nieukończone pobrania: około {1}. Czy możesz znów to udostępnić?",
+ "gui.dep.was_in": "Lokalizacja: {0}",
+ "gui.dep.dismiss": "Rozumiem",
+ "gui.dep.confirm": "Treści, których jesteś jedynym pełnym źródłem: {0}. Bez ciebie nikt inny ich nie pobierze."
 }

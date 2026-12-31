@@ -979,6 +979,20 @@ impl CatalogDb {
         Ok(out)
     }
 
+    /// Quanti altri dichiarano questo contenuto, accesi o spenti (chi è spento può tornare).
+    pub fn others_with(&self, hash: &Bytes32, me: &Bytes32) -> Result<u64> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT COUNT(*) FROM sources s
+                 JOIN releases r ON r.id = s.release JOIN publishers p ON p.id = s.publisher
+                 WHERE r.hk = ?2 AND r.hash = ?1 AND p.blocked = 0 AND p.pubkey <> ?3",
+            )?
+            .query_row(params![&hash[..], hk(hash), &me[..]], |r| {
+                r.get::<_, i64>(0)
+            })? as u64)
+    }
+
     /// Pubblicatori vivi (non bloccati) di un contenuto: per la reputazione locale.
     pub fn publishers_of(&self, hash: &Bytes32, now: u64) -> Result<Vec<Bytes32>> {
         let alive_since = crate::presence::alive_since(now) as i64;

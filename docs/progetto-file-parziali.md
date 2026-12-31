@@ -125,6 +125,9 @@ Se uno di questi sparisce dal disco:
   volte chi ha riprovato. Se è zero, la frase si ferma prima.
 - Prima di togliere una condivisione dall'interfaccia, lo stesso avviso come conferma.
 
+**Scritto** nel ramo `versione-0.5.5` (`src/app/depends.rs`). Contano anche le fonti spente ma non ancora
+scadute dal catalogo, perché possono tornare.
+
 ## 6. Cosa si vede
 
 - **Ricerca:** solo le fonti complete, come oggi.
@@ -144,6 +147,19 @@ banco, con 50 nodi e 2 ore per prova:
 **Soglia proposta:** se con 3 il traffico di fondo cresce più del 20%, si scende a 2, o si aggiunge un
 solo registro alla volta. La prova di lavoro (alcuni minuti di calcolo) si fa in anticipo, a bassa
 priorità.
+
+**Prima misura (31/12/2026)**, 50 nodi, 2 ore e mezza, MB al giorno per nodo (mediana, dopo la prima
+mezz'ora), due reti diverse:
+
+| Pseudonimi in più | Rete 1 | Rete 2 |
+|---|---|---|
+| 0 | 6716 | 5323 |
+| 1 | 17949 | 16268 |
+| 3 | 40161 | 39067 |
+
+Molto oltre la soglia, ma non basta per decidere: comprende le prime copie dei registri (ogni copia, anche
+di pochi KB, è riempita fino a 4 MiB), e con 3 la macchina di prova era satura. Si ripete con 30 nodi e più
+ore, guardando solo l'ultima.
 
 ## 8. Deciso (30/12/2026)
 

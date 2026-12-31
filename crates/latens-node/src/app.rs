@@ -4,6 +4,7 @@
 pub mod feed_sync;
 pub mod lists_sync;
 pub mod partials;
+mod depends;
 mod disk;
 pub mod review;
 pub mod sampling;
@@ -374,6 +375,7 @@ pub struct App {
     pub store: Store,
     _fs: FsStore,
     space: Arc<crate::space::Space>,
+    depends: Mutex<depends::Depends>,
     pub control: OnceCell<Control>,
     pub net_status: Mutex<String>,
     identity: Arc<Identity>,
@@ -524,6 +526,7 @@ impl App {
             store: (*fs).clone(),
             _fs: fs,
             space,
+            depends: Mutex::new(Self::load_depends(&data_dir_for_private)),
             control: OnceCell::new(),
             net_status: Mutex::new(crate::tr!("cli.app.connecting")),
             identity,
@@ -1061,6 +1064,7 @@ impl App {
         if let Err(e) = self.update_feed().await {
             eprintln!("registro: {e:#}");
         }
+        self.update_depends().await;
     }
 
     /// Ritira le voci annunciate che non corrispondono più a un contenuto servito.

@@ -587,5 +587,14 @@
  "gui.news.0.5.0.2": "El archivo no entra en el catálogo y los archivos privados quedan fuera. Cuando termina la descarga, dejas de ofrecerlo.",
  "gui.news.0.5.0.3": "Ahora también puede ofrecértelo quien solo tiene una parte del archivo: a quien gestiona un relay le resulta más fácil descubrir quién lo descarga.",
  "gui.news.0.5.0.4": "Vale para las descargas que empieces después de aceptar. Puedes desactivarlo cuando quieras en Ajustes.",
- "cli.app.space_freed": "espacio: libero {0} copias internas de archivos ya descargados ({1} MB)"
+ "cli.app.space_freed": "espacio: libero {0} copias internas de archivos ya descargados ({1} MB)",
+ "gui.dep.title": "Dependen de ti ({0})",
+ "gui.dep.hint": "Eres la única fuente completa conocida de estos contenidos: si los quitas o apagas Latens mucho tiempo, nadie más podrá descargarlos.",
+ "gui.dep.since": "Única fuente desde",
+ "gui.dep.lost": "Eras la única fuente completa de {0}. ¿Puedes volver a compartirlo?",
+ "gui.dep.lost_one": "Eras la única fuente completa de {0} y aproximadamente una descarga se quedó a medias. ¿Puedes volver a compartirlo?",
+ "gui.dep.lost_many": "Eras la única fuente completa de {0} y unas {1} descargas se quedaron a medias. ¿Puedes volver a compartirlo?",
+ "gui.dep.was_in": "Estaba en {0}",
+ "gui.dep.dismiss": "Entendido",
+ "gui.dep.confirm": "Contenidos de los que eres la única fuente completa: {0}. Sin ti nadie más podrá descargarlos."
 }

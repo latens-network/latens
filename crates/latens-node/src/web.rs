@@ -126,6 +126,8 @@ pub async fn serve(app: Arc<App>) -> Result<String> {
         .route("/private", get(private_list).post(add_private))
         .route("/private/remove", post(remove_private))
         .route("/shares/rescan", post(rescan))
+        .route("/depends", get(depends))
+        .route("/depends/forget", post(forget_lost))
         .route("/review", get(review))
         .route("/debug", get(veilid_debug))
         .route("/quit", post(quit))
@@ -790,6 +792,20 @@ async fn remove_private(
 
 async fn shares(State(ctx): State<Ctx>) -> Json<Vec<crate::app::ShareInfo>> {
     Json(ctx.app.shares_view())
+}
+
+async fn depends(State(ctx): State<Ctx>) -> impl IntoResponse {
+    Json(ctx.app.depends_view())
+}
+
+#[derive(Deserialize)]
+struct LostBody {
+    hash: String,
+}
+
+async fn forget_lost(State(ctx): State<Ctx>, Json(b): Json<LostBody>) -> StatusCode {
+    ctx.app.forget_lost(&b.hash);
+    StatusCode::OK
 }
 
 /// "Chiudi Latens": il processo esce dopo aver risposto (e dopo la chiusura ordinata).
