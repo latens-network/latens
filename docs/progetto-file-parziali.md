@@ -210,8 +210,25 @@ Il riempimento lo decide chi scarica (`padded_total` in `session.rs`): ridurlo p
 il protocollo e funziona anche con i nodi vecchi. Si perde questo: il relay distingue la copia di un registro
 dal download di un file. Non vede quale registro.
 
-**Deciso (31/12/2026):** registri riempiti a passi di 64 KB, 2 pseudonimi per nodo. Stima: circa +15%. Da
-confermare con una quarta misura.
+**Deciso (31/12/2026):** registri riempiti a passi di 64 KB, 2 pseudonimi per nodo. Stima: circa +15%.
+
+**Quarta misura (31/12/2026).** 30 nodi, due ore e mezza, tre reti diverse, registri riempiti a 64 KB. MB al
+giorno per nodo nell'ultima ora, media delle tre reti:
+
+| Pseudonimi in più | Mediana | Media |
+|---|---|---|
+| 0 | 4954 | 6797 |
+| 2 | 5964 (+20%) | 8583 (+26%) |
+
+**La stima era troppo bassa**, e la soglia del 20% è superata anche con 2. Con pochi nodi le copie dei registri
+pesano poco: sono circa 2 all'ora per nodo. Il costo sta quasi tutto nel tenere aperto ogni pseudonimo (casella
+postale, percorsi anonimi, testa): circa +13% l'uno, come nella terza misura. Il riempimento a 64 KB serve
+quando i nodi e i file nuovi sono molti.
+
+È il caso peggiore: tutti i nodi con due pseudonimi. Nel primo mese ne ha uno solo chi scarica, e nessuno chi
+non scarica o non ha accettato.
+
+**Da decidere:** accettare questo costo, o ridurlo prima di pubblicare.
 
 ## 8. Deciso (30/12/2026)
 
